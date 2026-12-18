@@ -16,6 +16,7 @@ import {
   Settings,
   Square,
   Sun,
+  Terminal,
   Upload,
   X,
 } from 'lucide-react';
@@ -26,6 +27,7 @@ import { ConfigView } from './components/ConfigView';
 import { EventsView } from './components/EventsView';
 import { InstructionsView } from './components/InstructionsView';
 import { LoginView } from './components/LoginView';
+import { LogsView } from './components/LogsView';
 import { OverviewView } from './components/OverviewView';
 import { QueueView } from './components/QueueView';
 import { SyncCsvModal } from './components/SyncCsvModal';
@@ -50,6 +52,7 @@ import {
   bridgeSaveConfig,
   bridgeStartDaemon,
   bridgeStopDaemon,
+  bridgeSyncAcsStats,
   bridgeSyncSheet,
   bridgeUpdateNote,
   bridgeUpdateStatus,
@@ -62,6 +65,7 @@ import {
   supabaseUpdateControl,
 } from './services/supabaseClient';
 import type {
+  AcsLiveStats,
   ActiveTab,
   AgentConfigState,
   AgentEvent,
@@ -143,6 +147,12 @@ const NAV_GROUPS: NavGroup[] = [
         icon: ListChecks,
       },
       {
+        id: 'logs',
+        label: 'Logs ao Vivo',
+        breadcrumb: 'Logs ao Vivo (agent.log)',
+        icon: Terminal,
+      },
+      {
         id: 'events',
         label: 'Histórico',
         breadcrumb: 'Histórico',
@@ -203,6 +213,8 @@ export default function App() {
     loadJson(STORAGE_KEYS.config, DEFAULT_CONFIG),
   );
   const [daemon, setDaemon] = useState<DaemonState>(INITIAL_DAEMON);
+  const [acsStats, setAcsStats] = useState<AcsLiveStats | null>(null);
+  const [acsSyncing, setAcsSyncing] = useState(false);
   const [bridgeConnected, setBridgeConnected] = useState(false);
 
   const [selectedClientId, setSelectedClientId] = useState<number | null>(null);
@@ -225,6 +237,9 @@ export default function App() {
       setClients(state.clients);
       setEvents(state.events);
       setDaemon(state.daemon);
+      if (state.acsStats) {
+        setAcsStats(state.acsStats);
+      }
       if (state.config) {
         setConfig((prev) => ({ ...prev, ...state.config }));
       }
@@ -574,6 +589,31 @@ export default function App() {
     runSingleClient,
     session,
   ]);
+
+  const handleRefreshAcsSync = useCallback(() => {
+    if (!bridgeConnected || acsSyncing) return;
+    setAcsSyncing(true);
+    void bridgeSyncAcsStats(effectiveBridgeUrl)
+      .then((res) => {
+        if (res.acsStats) {
+          setAcsStats(res.acsStats);
+          if (res.acsStats.totalCpes != null) {
+            showNotice(
+              `ACS sincronizado: ${res.acsStats.totalCpes} CPE(s) no ambiente (${res.acsStats.online ?? 0} online).`,
+            );
+          } else {
+            showNotice(res.acsStats.error || 'Leitura do ACS concluída.');
+          }
+        }
+        void refreshLiveBackend();
+      })
+      .catch(() => {
+        showNotice('Falha ao consultar o Flashman ACS. Verifique se a API local está ativa.');
+      })
+      .finally(() => {
+        setAcsSyncing(false);
+      });
+  }, [acsSyncing, bridgeConnected, effectiveBridgeUrl, refreshLiveBackend, showNotice]);
 
   const handleImportCsv = useCallback(
     (csvText: string) => {
@@ -1066,6 +1106,14 @@ export default function App() {
               />
               {bridgeConnected ? 'API Local Ao Vivo' : isSupabaseConfigured() ? 'Supabase Cloud' : 'Preview Local'}
             </span>
+            <span
+              title="CPEs encontradas no ACS (leitura direta) + CPEs confirmadas pela macro"
+              className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-mono tabular-nums rounded-full border border-[#DDD6C7] dark:border-[#343C38] bg-[#F5F2EB] dark:bg-[#141716] text-[#141716] dark:text-[#E7E3DA] whitespace-nowrap"
+            >
+              <span>ACS: {acsStats?.totalCpes ?? '—'}</span>
+              <span className="text-[#9CA39E]">·</span>
+              <span className="text-[#15803D] dark:text-emerald-400">Macro: {summary.completed}</span>
+            </span>
             {/* Premium Quick Search / Command Palette Trigger */}
             <button
               type="button"
@@ -1139,6 +1187,10 @@ export default function App() {
               events={events}
               config={config}
               daemon={daemon}
+              acsStats={acsStats}
+              acsSyncing={acsSyncing}
+              bridgeConnected={bridgeConnected}
+              onRefreshAcsSync={handleRefreshAcsSync}
               onRunNextStep={handleRunNextStep}
               onVerifyAcsSweep={handleVerifyAcsSweep}
               onExportCsv={handleExportCsv}
@@ -1158,6 +1210,19 @@ export default function App() {
               onOpenSyncModal={() => setSyncModalOpen(true)}
               onExportCsv={handleExportCsv}
               onVerifyAcsSweep={handleVerifyAcsSweep}
+            />
+          )}
+
+          {activeTab === 'logs' && (
+            <LogsView
+              bridgeUrl={effectiveBridgeUrl}
+              bridgeConnected={bridgeConnected}
+              daemon={daemon}
+              acsStats={acsStats}
+              macroConfirmedCount={summary.completed}
+              macroAwaitingCount={summary.awaitingAcs}
+              acsSyncing={acsSyncing}
+              onRefreshAcsSync={handleRefreshAcsSync}
             />
           )}
 

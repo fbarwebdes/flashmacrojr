@@ -75,6 +75,7 @@ export interface AgentConfigState {
   acsPollIntervalSec: number;
   interCpeJitterMinSec: number;
   interCpeJitterMaxSec: number;
+  maxWorkers?: number;
   verifyImmediately: boolean;
   autoUnlockOntDom: boolean;
   dryRun: boolean;
@@ -124,4 +125,33 @@ export interface SyncSheetResult {
   updated: number;
 }
 
-export type ActiveTab = 'overview' | 'queue' | 'events' | 'config' | 'instructions';
+export interface AcsLiveStats {
+  totalCpes: number | null;
+  online: number | null;
+  unstable: number | null;
+  offline: number | null;
+  acsHost: string;
+  syncedAt: string;
+  syncing: boolean;
+  error?: string;
+}
+
+export interface AgentLogEntry {
+  lineNumber: number;
+  timestamp: string;
+  level: string;
+  source: string;
+  worker: string;
+  category: 'SAVED' | 'OK' | 'SGP' | 'ACS' | 'CPE' | 'SYSTEM' | 'WARN' | 'ERROR' | 'INFO';
+  summary: string;
+  raw: string;
+}
+
+export interface AgentLogsPayload {
+  entries: AgentLogEntry[];
+  totalLines: number;
+  logPath: string;
+  updatedAt: string;
+}
+
+export type ActiveTab = 'overview' | 'queue' | 'logs' | 'events' | 'config' | 'instructions';

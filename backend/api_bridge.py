@@ -13,10 +13,12 @@ import re
 import signal
 import subprocess
 import sys
+import threading
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Dict, Optional
-from urllib.parse import urlparse
+from typing import Any, Dict, List, Optional
+from urllib.parse import parse_qs, urlparse
 
 BACKEND_DIR = Path(__file__).resolve().parent
 ROOT_DIR = BACKEND_DIR.parent
@@ -25,10 +27,224 @@ DIST_DIR = ROOT_DIR / "dist"
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
+from src.acs_client import FlashmanACSClient  # noqa: E402
 from src.config import AgentConfig, load_config  # noqa: E402
 from src.sheets_sync import export_report_csv, sync_sheet_to_db  # noqa: E402
 from src.state_db import StateDB  # noqa: E402
 from src.tunnel import SSHTunnelManager  # noqa: E402
+
+_ACS_SYNC_LOCK = threading.Lock()
+_ACS_SYNC_IN_PROGRESS = False
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _acs_stats_path(cfg: AgentConfig) -> Path:
+    return cfg.data_dir / "acs_stats.json"
+
+
+def _read_acs_stats(cfg: AgentConfig) -> Dict[str, Any]:
+    host = urlparse(cfg.acs_url).netloc or cfg.acs_url
+    default_payload: Dict[str, Any] = {
+        "totalCpes": None,
+        "online": None,
+        "unstable": None,
+        "offline": None,
+        "acsHost": host,
+        "syncedAt": "",
+        "syncing": _ACS_SYNC_IN_PROGRESS,
+        "error": "",
+    }
+    stats_file = _acs_stats_path(cfg)
+    if stats_file.exists():
+        try:
+            stored = json.loads(stats_file.read_text(encoding="utf-8"))
+            if isinstance(stored, dict):
+                default_payload.update(stored)
+        except Exception:
+            pass
+    default_payload["acsHost"] = host
+    default_payload["syncing"] = _ACS_SYNC_IN_PROGRESS
+    return default_payload
+
+
+def _parse_flashman_counters(body_text: str) -> Dict[str, Optional[int]]:
+    def _extract(pattern: str) -> Optional[int]:
+        m = re.search(pattern, body_text, re.IGNORECASE | re.DOTALL)
+        if not m:
+            return None
+        digits = re.sub(r"[^\d]", "", m.group(1))
+        return int(digits) if digits else None
+
+    return {
+        "totalCpes": _extract(r"Total\s+de\s+CPEs?\s*[\r\n]+\s*([\d.,]+)"),
+        "online": _extract(r"Online\s*[\r\n]+\s*([\d.,]+)"),
+        "unstable": _extract(r"Inst[áa]vel\s*[\r\n]+\s*([\d.,]+)"),
+        "offline": _extract(r"Offline\s*[\r\n]+\s*([\d.,]+)"),
+    }
+
+
+def _fetch_live_acs_stats(cfg: AgentConfig) -> Dict[str, Any]:
+    """Read live CPE counters directly from Flashman ACS /devicelist without disturbing the running daemon."""
+    global _ACS_SYNC_IN_PROGRESS
+    host = urlparse(cfg.acs_url).netloc or cfg.acs_url
+    if not _ACS_SYNC_LOCK.acquire(blocking=False):
+        return _read_acs_stats(cfg)
+
+    _ACS_SYNC_IN_PROGRESS = True
+    try:
+        from playwright.sync_api import sync_playwright
+
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(headless=True)
+            ctx = browser.new_context(ignore_https_errors=True)
+            try:
+                acs = FlashmanACSClient(cfg, ctx)
+                page = acs._ensure_ui_logged_in()
+                page.goto(f"{cfg.acs_url}/devicelist", wait_until="domcontentloaded")
+                page.wait_for_timeout(1800)
+                body_text = page.locator("body").inner_text() or ""
+                counts = _parse_flashman_counters(body_text)
+            finally:
+                try:
+                    ctx.close()
+                    browser.close()
+                except Exception:
+                    pass
+
+        payload: Dict[str, Any] = {
+            "totalCpes": counts["totalCpes"],
+            "online": counts["online"],
+            "unstable": counts["unstable"],
+            "offline": counts["offline"],
+            "acsHost": host,
+            "syncedAt": _utc_now_iso(),
+            "syncing": False,
+            "error": "" if counts["totalCpes"] is not None else "Contadores do ACS não encontrados na página /devicelist.",
+        }
+        stats_file = _acs_stats_path(cfg)
+        stats_file.parent.mkdir(parents=True, exist_ok=True)
+        stats_file.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        try:
+            if counts["totalCpes"] is not None:
+                StateDB(cfg.db_path).log_event(
+                    "SYSTEM",
+                    "ACS_SYNC",
+                    f"ACS {host}: {counts['totalCpes']} CPEs no total ({counts['online'] or 0} online, {counts['unstable'] or 0} instáveis, {counts['offline'] or 0} offline)",
+                )
+        except Exception:
+            pass
+        return payload
+    except Exception as exc:
+        prev = _read_acs_stats(cfg)
+        prev["syncing"] = False
+        prev["error"] = f"Falha ao consultar ACS: {exc}"
+        return prev
+    finally:
+        _ACS_SYNC_IN_PROGRESS = False
+        _ACS_SYNC_LOCK.release()
+
+
+_LOG_LINE_RE = re.compile(
+    r"^(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}),\d+\s+\[(\w+)\]\s+([^:]+):\s*(.*)$"
+)
+_WORKER_RE = re.compile(r"\[(W\d+)\]")
+
+
+def _summarize_log_message(level: str, msg: str) -> tuple[str, str]:
+    """Return (category, friendly_summary) for Simple mode."""
+    m = re.search(r"SAVED TR-069 on\s+(.+?)\s+\(([^)]+)\)", msg)
+    if m:
+        return "SAVED", f"TR-069 aplicado com sucesso em {m.group(1)} ({m.group(2)})"
+    m = re.search(r"SGP lookup:\s*(.+?)\s*===", msg)
+    if m:
+        return "SGP", f"Consultando dados no SGP: {m.group(1)}"
+    m = re.search(r"Client\s+(.+?)\s+already Online\+TR069", msg)
+    if m:
+        return "OK", f"{m.group(1)} já está Online com TR-069 no Flashman"
+    m = re.search(r"End-of-queue ACS verification pass promoted (\d+)", msg)
+    if m:
+        return "OK", f"Varredura ACS confirmou {m.group(1)} CPE(s) como Online (OK)"
+    m = re.search(r"Pass 2: Checking (\d+)", msg)
+    if m:
+        return "ACS", f"Conferindo {m.group(1)} CPE(s) configuradas no Flashman ACS"
+    m = re.search(r"Selected driver '([^']+)' for (.+?) \(([^)]+)\)", msg)
+    if m:
+        return "CPE", f"Driver {m.group(1)} selecionado para {m.group(2)} ({m.group(3)})"
+    m = re.search(r"CPE\s+(.+?)\s+\(([^)]+)\)\s+->\s+([A-Z0-9_]+):\s*(.+)", msg)
+    if m:
+        code = m.group(3)
+        cat = "WARN" if code in {"UNREACHABLE", "OFFLINE", "SEM_TR069", "UNSUPPORTED_UI"} else "ERROR"
+        return cat, f"{m.group(1)} ({m.group(2)}) → {code}: {m.group(4)}"
+    if "SSH SOCKS5 tunnel ready" in msg:
+        return "SYSTEM", "Túnel SSH SOCKS5 conectado e pronto"
+    if "Starting SpeedBahiaAgent" in msg:
+        return "SYSTEM", msg.replace("Starting SpeedBahiaAgent (FlashMacroJr)", "Agente iniciado")
+    if "Synced Google Sheet" in msg:
+        return "SYSTEM", "Planilha Google Sheets sincronizada com a fila local"
+    if level in ("ERROR", "CRITICAL"):
+        return "ERROR", msg
+    if level == "WARNING":
+        return "WARN", msg
+    return "INFO", msg
+
+
+def _read_agent_logs(log_path: Path, limit: int = 250, level_filter: str = "ALL", query: str = "") -> Dict[str, Any]:
+    if not log_path.exists():
+        return {"entries": [], "totalLines": 0, "logPath": str(log_path), "updatedAt": _utc_now_iso()}
+    try:
+        all_lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return {"entries": [], "totalLines": 0, "logPath": str(log_path), "updatedAt": _utc_now_iso()}
+
+    total_lines = len(all_lines)
+    safe_limit = max(20, min(limit, 1000))
+    start_idx = max(0, total_lines - safe_limit)
+    sliced = all_lines[start_idx:]
+
+    lvl_want = level_filter.strip().upper()
+    q_low = query.strip().lower()
+    entries: List[Dict[str, Any]] = []
+    last_level = "INFO"
+
+    for offset, raw in enumerate(sliced):
+        line_no = start_idx + offset + 1
+        m = _LOG_LINE_RE.match(raw)
+        if m:
+            ts, lvl, src, msg = m.group(1), m.group(2).upper(), m.group(3).strip(), m.group(4).strip()
+            last_level = lvl
+        else:
+            ts, lvl, src, msg = "", last_level, "traceback", raw
+
+        if lvl_want and lvl_want != "ALL" and lvl != lvl_want:
+            continue
+        if q_low and q_low not in raw.lower():
+            continue
+
+        wm = _WORKER_RE.search(msg)
+        worker = wm.group(1) if wm else ""
+        category, summary = _summarize_log_message(lvl, msg)
+        entries.append(
+            {
+                "lineNumber": line_no,
+                "timestamp": ts,
+                "level": lvl,
+                "source": src,
+                "worker": worker,
+                "category": category,
+                "summary": summary,
+                "raw": raw,
+            }
+        )
+
+    return {
+        "entries": entries,
+        "totalLines": total_lines,
+        "logPath": str(log_path),
+        "updatedAt": _utc_now_iso(),
+    }
 
 
 def _read_pid_alive(pid_file: Path) -> Optional[int]:
@@ -93,6 +309,7 @@ def _sanitized_config(cfg: AgentConfig, bridge_port: int) -> Dict[str, Any]:
         "acsPollIntervalSec": cfg.acs_poll_interval_sec,
         "interCpeJitterMinSec": cfg.inter_cpe_jitter_min_sec,
         "interCpeJitterMaxSec": cfg.inter_cpe_jitter_max_sec,
+        "maxWorkers": cfg.max_workers,
         "verifyImmediately": cfg.verify_immediately,
         "autoUnlockOntDom": cfg.auto_unlock_ont_dom,
         "dryRun": cfg.dry_run,
@@ -193,7 +410,25 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     "ok": True,
                     "daemon": self._build_daemon_state(cfg),
                     "summary": self.db.summary_counts(),
+                    "acsStats": _read_acs_stats(cfg),
                 },
+            )
+
+        if path == "/api/acs-stats":
+            return self._send_json(200, _read_acs_stats(self.cfg))
+
+        if path == "/api/logs":
+            cfg = self.cfg
+            qs = parse_qs(parsed.query)
+            try:
+                limit = int((qs.get("lines") or ["250"])[0])
+            except ValueError:
+                limit = 250
+            level = (qs.get("level") or ["ALL"])[0]
+            query = (qs.get("q") or [""])[0]
+            return self._send_json(
+                200,
+                _read_agent_logs(cfg.logs_dir / "agent.log", limit=limit, level_filter=level, query=query),
             )
 
         if path == "/api/state":
@@ -234,6 +469,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     "daemon": self._build_daemon_state(cfg),
                     "config": _sanitized_config(cfg, self.server.server_port),
                     "summary": db.summary_counts(),
+                    "acsStats": _read_acs_stats(cfg),
                 },
             )
 
@@ -298,6 +534,10 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 200,
                 {"ok": res.returncode == 0, "output": res.stdout.strip(), "daemon": self._build_daemon_state(cfg)},
             )
+
+        if path == "/api/acs-sync":
+            stats = _fetch_live_acs_stats(cfg)
+            return self._send_json(200, {"ok": stats.get("totalCpes") is not None, "acsStats": stats})
 
         if path == "/api/daemon/verify-acs":
             subprocess.Popen(
@@ -408,6 +648,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 "acsPollIntervalSec": "ACS_POLL_INTERVAL_SEC",
                 "interCpeJitterMinSec": "INTER_CPE_JITTER_MIN_SEC",
                 "interCpeJitterMaxSec": "INTER_CPE_JITTER_MAX_SEC",
+                "maxWorkers": "MAX_WORKERS",
                 "verifyImmediately": "VERIFY_IMMEDIATELY",
                 "autoUnlockOntDom": "AUTO_UNLOCK_ONT_DOM",
                 "dryRun": "DRY_RUN",
@@ -436,6 +677,17 @@ def main() -> int:
     parser.add_argument("--port", type=int, default=8787)
     args = parser.parse_args()
 
+    # Seed live ACS stats once in the background at bridge startup (never stops/touches running agent)
+    def _warmup_acs_stats() -> None:
+        try:
+            cfg = load_config(BACKEND_DIR / ".env")
+            if cfg.acs_url and cfg.acs_user and cfg.acs_password:
+                _fetch_live_acs_stats(cfg)
+        except Exception:
+            pass
+
+    threading.Thread(target=_warmup_acs_stats, daemon=True).start()
+
     httpd = ThreadingHTTPServer((args.host, args.port), BridgeHandler)
     print(f"FlashMacroJr UI + API Bridge listening on http://{args.host}:{args.port}")
     try:
@@ -449,3 +701,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

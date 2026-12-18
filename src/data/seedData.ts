@@ -23,6 +23,7 @@ export const DEFAULT_CONFIG: AgentConfigState = {
   acsPollIntervalSec: 25,
   interCpeJitterMinSec: 5,
   interCpeJitterMaxSec: 12,
+  maxWorkers: 4,
   verifyImmediately: false,
   autoUnlockOntDom: true,
   dryRun: false,

@@ -3,8 +3,10 @@
  */
 
 import type {
+  AcsLiveStats,
   AgentConfigState,
   AgentEvent,
+  AgentLogsPayload,
   AgentStatus,
   ClientTask,
   DaemonState,
@@ -16,6 +18,7 @@ export interface BridgeStatePayload {
   daemon: DaemonState;
   config: AgentConfigState;
   summary: Record<string, number>;
+  acsStats?: AcsLiveStats;
 }
 
 function normalizeBase(baseUrl: string): string {
@@ -136,6 +139,39 @@ export async function bridgeSaveConfig(
   return (await resp.json()) as { ok: boolean; config?: AgentConfigState };
 }
 
+export async function bridgeSyncAcsStats(
+  baseUrl: string,
+): Promise<{ ok: boolean; acsStats: AcsLiveStats }> {
+  const resp = await fetch(`${normalizeBase(baseUrl)}/api/acs-sync`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{}',
+  });
+  if (!resp.ok) {
+    throw new Error(`ACS Sync HTTP ${resp.status}`);
+  }
+  return (await resp.json()) as { ok: boolean; acsStats: AcsLiveStats };
+}
+
+export async function bridgeFetchLogs(
+  baseUrl: string,
+  opts: { lines?: number; level?: string; q?: string } = {},
+): Promise<AgentLogsPayload> {
+  const params = new URLSearchParams();
+  if (opts.lines) params.set('lines', String(opts.lines));
+  if (opts.level && opts.level !== 'ALL') params.set('level', opts.level);
+  if (opts.q && opts.q.trim()) params.set('q', opts.q.trim());
+  const resp = await fetch(`${normalizeBase(baseUrl)}/api/logs?${params.toString()}`, {
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+  });
+  if (!resp.ok) {
+    throw new Error(`Logs HTTP ${resp.status}`);
+  }
+  return (await resp.json()) as AgentLogsPayload;
+}
+
 export function bridgeExportUrl(baseUrl: string): string {
   return `${normalizeBase(baseUrl)}/api/export`;
 }
+

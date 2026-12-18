@@ -14,6 +14,7 @@ import {
   Square,
   StepForward,
   Sun,
+  Terminal,
   Upload,
   User,
   X,
@@ -102,6 +103,15 @@ export function CommandPalette({
         icon: ListChecks,
         keywords: 'clientes fila lista roteadores',
         onSelect: () => onNavigate('queue'),
+      },
+      {
+        id: 'nav-logs',
+        section: 'Navegação',
+        title: 'Ir para Logs ao Vivo (agent.log)',
+        subtitle: 'Acompanhe o log em tempo real (Simples ou Detalhado)',
+        icon: Terminal,
+        keywords: 'logs agent.log terminal ao vivo execucao',
+        onSelect: () => onNavigate('logs'),
       },
       {
         id: 'nav-events',

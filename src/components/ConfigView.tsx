@@ -654,6 +654,78 @@ export function ConfigView({
                         {portsError}
                       </p>
                     )}
+                    <p className="mt-1 text-[11px] text-[#6B665D] dark:text-[#8C948F]">
+                      Testadas nesta ordem via túnel SSH (ex.: 1717 primeiro, depois 80 e 8080).
+                    </p>
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <label
+                        htmlFor="cfg-max-workers"
+                        className="text-[13px] font-medium text-[#141716] dark:text-[#E7E3DA]"
+                      >
+                        Workers simultâneos (velocidade segura)
+                      </label>
+                      <FieldHelp
+                        fieldLabel="Workers simultâneos"
+                        title="Quantos roteadores configurar ao mesmo tempo"
+                        whatToAsk="Define quantos navegadores trabalham em paralelo através do túnel SSH. Recomendado: 4 workers (bom ritmo sem sobrecarregar o concentrador ou parecer varredura)."
+                        example="4"
+                      />
+                    </div>
+                    <select
+                      id="cfg-max-workers"
+                      value={draft.maxWorkers ?? 4}
+                      onChange={(e) =>
+                        setDraft({ ...draft, maxWorkers: Number(e.target.value) })
+                      }
+                      className={INPUT_BASE}
+                    >
+                      <option value={1}>1 worker (sequencial — mais conservador)</option>
+                      <option value={2}>2 workers (moderado)</option>
+                      <option value={4}>4 workers (recomendado — equilíbrio seguro)</option>
+                      <option value={5}>5 workers (acelerado seguro)</option>
+                      <option value={6}>6 workers (máximo — rede com boa margem)</option>
+                    </select>
+                    <p className="mt-1 text-[11px] text-[#6B665D] dark:text-[#8C948F]">
+                      Aplicado na próxima inicialização do agente (não interrompe a execução atual).
+                    </p>
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <label
+                        htmlFor="cfg-inform-interval"
+                        className="text-[13px] font-medium text-[#141716] dark:text-[#E7E3DA]"
+                      >
+                        Intervalo de Inform TR-069 (segundos)
+                      </label>
+                      <FieldHelp
+                        fieldLabel="Intervalo de Inform TR-069"
+                        title="Frequência de comunicação do roteador com o ACS"
+                        whatToAsk="Tempo em segundos que o roteador aguarda entre cada aviso periódico (Periodic Inform) enviado ao Flashman ACS. Padrão operacional Anlix: 120 segundos."
+                        example="120"
+                      />
+                    </div>
+                    <input
+                      id="cfg-inform-interval"
+                      type="number"
+                      min={30}
+                      max={86400}
+                      value={draft.tr069InformInterval}
+                      onChange={(e) =>
+                        setDraft({
+                          ...draft,
+                          tr069InformInterval: Math.max(30, Number(e.target.value) || 120),
+                        })
+                      }
+                      placeholder="120"
+                      className={INPUT_BASE}
+                    />
+                    <p className="mt-1 text-[11px] text-[#6B665D] dark:text-[#8C948F]">
+                      Valor padrão recomendado: 120s (garante subida rápida no Flashman).
+                    </p>
                   </div>
                 </div>
 

@@ -1,0 +1,6 @@
+{
+  "name": "FlashMacro Jr",
+  "description": "Painel operacional simplificado para automação e configuração de roteadores de ISP (provedor).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

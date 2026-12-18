@@ -102,6 +102,13 @@ def load_config(env_path: Optional[Path] = None) -> AgentConfig:
     if target_env.exists():
         load_dotenv(target_env, override=True)
 
+    raw_sgp_state = os.getenv("SGP_STORAGE_STATE", "").strip()
+    sgp_state_path = (
+        (Path(raw_sgp_state) if Path(raw_sgp_state).is_absolute() else BASE_DIR / raw_sgp_state)
+        if raw_sgp_state
+        else (BASE_DIR / "data" / "sgp_storage_state.json")
+    )
+
     cfg = AgentConfig(
         ssh_host=os.getenv("SSH_HOST", "").strip(),
         ssh_port=int(os.getenv("SSH_PORT", "22")),
@@ -114,9 +121,7 @@ def load_config(env_path: Optional[Path] = None) -> AgentConfig:
         sgp_user=os.getenv("SGP_USER", "").strip(),
         sgp_password=os.getenv("SGP_PASSWORD", ""),
         sgp_cdp_url=os.getenv("SGP_CDP_URL", "").strip(),
-        sgp_storage_state=Path(
-            os.getenv("SGP_STORAGE_STATE", str(BASE_DIR / "data" / "sgp_storage_state.json"))
-        ),
+        sgp_storage_state=sgp_state_path,
         acs_url=os.getenv("ACS_URL", "").strip().rstrip("/"),
         acs_tr069_url=os.getenv("ACS_TR069_URL", "").strip(),
         acs_user=os.getenv("ACS_USER", "").strip(),

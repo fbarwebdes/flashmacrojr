@@ -162,27 +162,62 @@ class StateDB:
             )
             return "updated"
 
-    def next_pending(self, include_retryable: bool = False) -> Optional[ClientTask]:
+    def next_pending(
+        self,
+        include_retryable: bool = False,
+        exclude_names: Optional[set[str]] = None,
+    ) -> Optional[ClientTask]:
         """Return the next client to process sequentially."""
         statuses = ["PENDING"]
         if include_retryable:
-            statuses.extend(["OFFLINE", "AGUARDANDO_ACS", "TIMEOUT_ACS"])
+            statuses.extend(["OFFLINE", "AGUARDANDO_ACS", "TIMEOUT_ACS", "ERRO_CPE", "ERRO_SGP"])
         placeholders = ",".join("?" for _ in statuses)
+        params: List[Any] = list(statuses)
+        excl_sql = ""
+        if exclude_names:
+            excl_list = sorted(exclude_names)
+            excl_placeholders = ",".join("?" for _ in excl_list)
+            excl_sql = f" AND client_name NOT IN ({excl_placeholders})"
+            params.extend(excl_list)
         with self._connect() as conn:
             row = conn.execute(
                 f"""
                 SELECT * FROM clients
                 WHERE agent_status IN ({placeholders})
                   AND lower(contract_status) = 'ativo'
+                  {excl_sql}
                 ORDER BY
-                    CASE agent_status WHEN 'PENDING' THEN 0 ELSE 1 END,
+                    CASE agent_status
+                        WHEN 'PENDING' THEN 0
+                        WHEN 'ERRO_SGP' THEN 1
+                        WHEN 'ERRO_CPE' THEN 2
+                        WHEN 'OFFLINE' THEN 3
+                        ELSE 4
+                    END,
                     attempts ASC,
                     sheet_row ASC
                 LIMIT 1
                 """,
-                tuple(statuses),
+                tuple(params),
             ).fetchone()
         return self._row_to_task(row) if row else None
+
+    def requeue_statuses(self, statuses: List[str]) -> int:
+        """Reset active clients in the given statuses back to PENDING for immediate re-processing."""
+        if not statuses:
+            return 0
+        placeholders = ",".join("?" for _ in statuses)
+        with self._connect() as conn:
+            cur = conn.execute(
+                f"""
+                UPDATE clients
+                SET agent_status = 'PENDING', updated_at = ?
+                WHERE agent_status IN ({placeholders})
+                  AND lower(contract_status) = 'ativo'
+                """,
+                (_utc_now(), *statuses),
+            )
+            return cur.rowcount
 
     def reset_stale_queued(self) -> int:
         with self._connect() as conn:

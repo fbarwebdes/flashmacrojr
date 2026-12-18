@@ -135,9 +135,21 @@ class CPEConfigurator:
                 resp = page.goto(base_url, wait_until="domcontentloaded", timeout=10000)
                 if resp is None:
                     continue
-                page.wait_for_timeout(700)
+                # Wait for JS-rendered login UIs (TP-Link, Mercusys, Intelbras SPAs)
+                try:
+                    page.locator(
+                        "input[type='password']:visible, #tr069-managed-btn-dismiss:visible, "
+                        "#pc-login-password:visible, #login-password:visible, a:has-text('ENTRAR'):visible"
+                    ).first.wait_for(state="visible", timeout=4500)
+                except Exception:
+                    page.wait_for_timeout(1000)
                 title = page.title() or ""
-                snippet = (page.content() or "")[:4000]
+                body_txt = ""
+                try:
+                    body_txt = (page.locator("body").inner_text() or "")[:1500]
+                except Exception:
+                    pass
+                snippet = (body_txt + "\n" + (page.content() or ""))[:4500]
                 return CPEFingerprint(
                     ip=ip,
                     port=port,

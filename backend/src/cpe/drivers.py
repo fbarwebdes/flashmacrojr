@@ -70,6 +70,8 @@ class IntelbrasW5Driver(BaseCPEDriver):
     def configure_tr069(
         self, page: Page, fp: CPEFingerprint, cfg: AgentConfig, client_name: str
     ) -> CPEConfigResult:
+        self._dismiss_prelogin_modals(page)
+
         # Check if this is an Intelbras Action RG1200 (green sidebar with "Configurações Avançadas" -> "TR069")
         if (
             "action rg" in f"{fp.title} {fp.html_snippet}".lower()
@@ -80,8 +82,12 @@ class IntelbrasW5Driver(BaseCPEDriver):
         # Navigate directly to SPA hash route observed in meeting: /#/system/management/tr069
         target_url = f"{fp.base_url}/#/system/management/tr069"
         page.goto(target_url, wait_until="domcontentloaded")
+        self._dismiss_prelogin_modals(page)
         try:
-            page.locator("#tr069, #acs-url").first.wait_for(state="visible", timeout=10000)
+            page.locator("#tr069, #acs-url, #tr069-managed-btn-dismiss").first.wait_for(
+                state="visible", timeout=10000
+            )
+            self._dismiss_prelogin_modals(page)
         except Exception:
             page.wait_for_timeout(1500)
 
@@ -269,25 +275,38 @@ class IntelbrasW5Driver(BaseCPEDriver):
         self, page: Page, fp: CPEFingerprint, cfg: AgentConfig, client_name: str
     ) -> CPEConfigResult:
         """Configure Intelbras Action RG1200 (Configurações Avançadas -> TR069 modal)."""
-        adv = page.get_by_text("Configurações Avançadas", exact=False).first
+        adv = page.locator("a:has-text('Configurações Avançadas'):visible, li:has-text('Configurações Avançadas'):visible, span:has-text('Configurações Avançadas'):visible").first
+        if adv.count() == 0:
+            adv = page.get_by_text("Configurações Avançadas", exact=False).first
         if adv.count() > 0 and adv.is_visible():
             adv.click()
-            page.wait_for_timeout(1000)
+            page.wait_for_timeout(1500)
 
-        tr_tile = page.get_by_text("TR069", exact=False).first
+        # Find VISIBLE TR069 tile (some firmwares keep a hidden DOM copy when another tab is active or lack TR069)
+        tr_tile = page.locator(".function-title:visible, div:visible, span:visible, a:visible").filter(
+            has_text=re.compile(r"^\s*TR-?069\s*$", re.IGNORECASE)
+        ).first
         if tr_tile.count() == 0:
-            tr_tile = page.get_by_text("TR-069", exact=False).first
+            # Retry clicking Configurações Avançadas once in case sidebar transition lagged
+            if adv.count() > 0 and adv.is_visible():
+                adv.click()
+                page.wait_for_timeout(1500)
+            tr_tile = page.locator(".function-title:visible, div:visible, span:visible, a:visible").filter(
+                has_text=re.compile(r"^\s*TR-?069\s*$", re.IGNORECASE)
+            ).first
+
         if tr_tile.count() == 0:
-            # Firmware without TR069 tile under Configurações Avançadas does not support TR-069
+            # Firmware without visible TR069 tile under Configurações Avançadas does not support TR-069
             return CPEConfigResult(
                 success=False,
                 status_code="SEM_TR069",
                 model="Intelbras Action RG1200",
-                message="TR069 tile absent in Configurações Avançadas (model/firmware lacks TR-069)",
+                message="TR069 tile absent/hidden in Configurações Avançadas (model/firmware lacks TR-069)",
             )
 
+        tr_tile.scroll_into_view_if_needed()
         tr_tile.click()
-        page.wait_for_timeout(1000)
+        page.wait_for_timeout(1200)
 
         if cfg.dry_run:
             return CPEConfigResult(
@@ -297,7 +316,7 @@ class IntelbrasW5Driver(BaseCPEDriver):
                 message="Dry-run: Action RG1200 TR069 modal located",
             )
 
-        # Toggle switches on RG1200 (clicking the switch div/span/label next to each setting)
+        # Toggle switches on RG1200 (Intelbras/Tenda switch widgets sit beside the label as div/span/label/input)
         def _click_rg1200_switch(lbl_pat: str) -> None:
             _ensure_checkbox_by_label(page, [lbl_pat], True)
             clicked = page.evaluate(
@@ -305,15 +324,26 @@ class IntelbrasW5Driver(BaseCPEDriver):
                     const rx = new RegExp(pat, 'i');
                     const nodes = Array.from(document.querySelectorAll('label, span, div, td'));
                     for (const el of nodes) {
+                        if (el.offsetParent === null) continue;
                         const txt = (el.innerText || '').trim();
                         if (!txt || txt.length > 60 || !rx.test(txt)) continue;
-                        const row = el.closest('tr, .control-group, .form-group, div');
+                        const row = el.closest('tr, .control-group, .form-group, .controls, .row, div');
                         if (!row) continue;
-                        const sw = row.querySelector("div[class*='switch'], span[class*='switch'], .toggle, .bootstrap-switch, input[type='checkbox']");
+                        // 1. Explicit switch/toggle/checkbox classes
+                        let sw = row.querySelector(
+                            "div[class*='switch'], span[class*='switch'], label[class*='switch'], " +
+                            "div[class*='toggle'], span[class*='toggle'], .btn-off, .switch-off, " +
+                            "div[id*='En' i], span[id*='En' i], input[type='checkbox']"
+                        );
+                        // 2. Fallback: visible sibling interactive element in the same form row
+                        if (!sw && el.nextElementSibling) {
+                            const sib = el.nextElementSibling;
+                            sw = sib.querySelector("div, span, label, input") || sib;
+                        }
                         if (sw) {
                             const cls = (sw.className || '').toLowerCase();
                             if (sw.type === 'checkbox' && sw.checked) return false;
-                            if (cls.includes('on') && !cls.includes('off')) return false;
+                            if ((cls.includes('btn-on') || cls.includes('switch-on') || cls.includes('active')) && !cls.includes('off')) return false;
                             sw.click();
                             return true;
                         }
@@ -323,10 +353,10 @@ class IntelbrasW5Driver(BaseCPEDriver):
                 lbl_pat,
             )
             if clicked:
-                page.wait_for_timeout(450)
+                page.wait_for_timeout(600)
 
         # Click Ativar TR069 if URL input is not yet visible
-        if page.locator("input[id*='url' i]:visible, input[name*='url' i]:visible").count() == 0:
+        if page.locator("input[id*='url' i]:visible, input[name*='url' i]:visible, input[type='text']:visible").count() == 0:
             _click_rg1200_switch(r"Ativar\s+TR-?069")
         _click_rg1200_switch(r"Ativar\s+notifica[çc][ãa]o\s+programada")
         _click_rg1200_switch(r"solicitar\s+conex[ãa]o")
@@ -526,27 +556,56 @@ class ZTEF670Driver(BaseCPEDriver):
 
 
 class TPLinkTR069Driver(BaseCPEDriver):
-    """Driver for TP-Link ISP/TR-069 models (XC220-G3, EC220-G5, EX220, Archer AX12/C5/C6)."""
+    """Driver for TP-Link & Mercusys ISP/TR-069 models (XC220-G3, EC220-G5, EX220, Archer C20/C21/AX12, AC10/AC12G)."""
 
     vendor_name = "tp-link"
 
     def matches(self, fp: CPEFingerprint) -> bool:
         haystack = f"{fp.title} {fp.html_snippet} {fp.model}".lower()
-        return any(k in haystack for k in ("tp-link", "tplink", "xc220", "ec220", "ex220", "archer"))
+        return any(
+            k in haystack
+            for k in (
+                "tp-link",
+                "tplink",
+                "mercusys",
+                "xc220",
+                "ec220",
+                "ex220",
+                "archer",
+                "ac10",
+                "ac12g",
+                "confiável e inteligente",
+                "pc-login-password",
+                "local-login-forget-pwd",
+            )
+        )
 
     def configure_tr069(
         self, page: Page, fp: CPEFingerprint, cfg: AgentConfig, client_name: str
     ) -> CPEConfigResult:
-        # Navigate Advanced -> System Tools -> CWMP Settings (or Português: Avançado -> Ferramentas do Sistema -> CWMP)
-        for nav_txt in ("Avançado", "Advanced", "Ferramentas do Sistema", "System Tools", "CWMP", "TR-069"):
-            el = page.locator(f"a:has-text('{nav_txt}'), span:has-text('{nav_txt}')").first
-            if el.count() > 0 and el.is_visible():
-                el.click()
-                page.wait_for_timeout(800)
+        # Navigate Advanced -> System Tools -> CWMP Settings (PT-BR: Avançado -> Ferramentas de/do Sistema -> Configurações CWMP)
+        nav_groups = [
+            ("Avançado", "Advanced"),
+            ("Ferramentas de Sistema", "Ferramentas do Sistema", "System Tools", "Sistema", "System"),
+            ("Configurações CWMP", "CWMP Settings", "CWMP", "TR-069", "TR069"),
+        ]
+        for group in nav_groups:
+            for nav_txt in group:
+                el = page.locator(
+                    f"a:has-text('{nav_txt}'):visible, span:has-text('{nav_txt}'):visible, li:has-text('{nav_txt}'):visible"
+                ).first
+                if el.count() > 0:
+                    try:
+                        el.scroll_into_view_if_needed()
+                        el.click()
+                        page.wait_for_timeout(900)
+                        break
+                    except Exception:
+                        continue
 
         body = page.locator("body").inner_text() or ""
-        m_model = re.search(r"(XC\d+[\w-]*|EC\d+[\w-]*|EX\d+[\w-]*|Archer\s+\w+)", body, re.I)
-        detected_model = m_model.group(1) if m_model else (fp.model or "TP-Link")
+        m_model = re.search(r"(XC\d+[\w-]*|EC\d+[\w-]*|EX\d+[\w-]*|Archer\s+\w+|AC10\w*|AC12G\w*)", body, re.I)
+        detected_model = m_model.group(1) if m_model else (fp.model or "TP-Link/Mercusys")
 
         if "cwmp" not in body.lower() and "acs url" not in body.lower() and "tr-069" not in body.lower():
             shot = capture_screenshot(page, cfg, client_name, "tplink_cwmp_miss")
@@ -554,7 +613,7 @@ class TPLinkTR069Driver(BaseCPEDriver):
                 success=False,
                 status_code="UNSUPPORTED_UI",
                 model=detected_model,
-                message="CWMP/TR-069 settings menu not found on TP-Link UI",
+                message="CWMP/TR-069 settings menu not found on TP-Link/Mercusys UI",
                 screenshot_path=shot,
             )
 
@@ -566,41 +625,59 @@ class TPLinkTR069Driver(BaseCPEDriver):
                 message="Dry-run: TP-Link CWMP form located",
             )
 
-        _ensure_checkbox_by_label(page, [r"CWMP", r"Periodic\s+Inform", r"Informa[çc][ãa]o\s+Peri[óo]dica"], True)
+        # Enable CWMP + Periodic Inform checkboxes/toggles (supports native + TP-Link custom spans/labels)
+        _ensure_checkbox_by_label(
+            page,
+            [r"CWMP", r"Habilitar\s+CWMP", r"Periodic\s+Inform", r"Informa[çc][ãa]o\s+Peri[óo]dica", r"Notifica[çc][ãa]o\s+Peri[óo]dica"],
+            True,
+        )
+        page.evaluate(
+            """() => {
+                for (const lbl of document.querySelectorAll('label.checkbox-label, span.icon, .tp-checkbox-label')) {
+                    const rowTxt = (lbl.closest('tr, div, li')?.innerText || '').toLowerCase();
+                    if (rowTxt.includes('cwmp') || rowTxt.includes('inform') || rowTxt.includes('periódica') || rowTxt.includes('periodica')) {
+                        const cb = lbl.closest('div, tr, li')?.querySelector("input[type='checkbox']");
+                        if (cb && !cb.checked) lbl.click();
+                    }
+                }
+            }"""
+        )
+        page.wait_for_timeout(400)
+
         _fill_by_label_or_selectors(
             page,
-            [r"Intervalo.*Inform", r"Inform\s+Interval"],
-            ["input[id*='informInterval' i]", "input[name*='informInterval' i]"],
+            [r"Intervalo.*Inform", r"Intervalo.*Notifica", r"Inform\s+Interval"],
+            ["input[id*='informInterval' i]:visible", "input[name*='informInterval' i]:visible"],
             str(cfg.tr069_inform_interval),
         )
         ok_url = _fill_by_label_or_selectors(
             page,
-            [r"ACS\s+URL", r"URL\s+do\s+ACS"],
-            ["input[id*='acsUrl' i]", "input[name*='acsUrl' i]"],
+            [r"ACS\s+URL", r"URL\s+do\s+ACS", r"URL\s+ACS"],
+            ["input[id*='acsUrl' i]:visible", "input[name*='acsUrl' i]:visible", "input[id*='url' i]:visible"],
             cfg.acs_tr069_url,
         )
         _fill_by_label_or_selectors(
             page,
-            [r"ACS\s+Username", r"Nome\s+de\s+Usu[áa]rio\s+ACS"],
-            ["input[id*='acsUser' i]"],
+            [r"ACS\s+Username", r"Nome\s+de\s+Usu[áa]rio\s+(?:do\s+)?ACS", r"Usu[áa]rio\s+(?:do\s+)?ACS"],
+            ["input[id*='acsUser' i]:visible", "input[name*='acsUser' i]:visible"],
             cfg.tr069_acs_username,
         )
         _fill_by_label_or_selectors(
             page,
-            [r"ACS\s+Password", r"Senha\s+ACS"],
-            ["input[id*='acsPwd' i]", "input[id*='acsPass' i]"],
+            [r"ACS\s+Password", r"Senha\s+(?:do\s+)?ACS"],
+            ["input[id*='acsPwd' i]:visible", "input[id*='acsPass' i]:visible", "input[name*='acsPwd' i]:visible"],
             cfg.tr069_acs_password,
         )
         _fill_by_label_or_selectors(
             page,
-            [r"Connection\s+Request\s+Username", r"Usu[áa]rio\s+de\s+Requisi[çc][ãa]o"],
-            ["input[id*='conReqUser' i]"],
+            [r"Connection\s+Request\s+Username", r"Usu[áa]rio\s+(?:de|da)\s+(?:Requisi|Solicita)[çc][ãa]o"],
+            ["input[id*='conReqUser' i]:visible", "input[id*='connReqUser' i]:visible"],
             cfg.tr069_connreq_username,
         )
         _fill_by_label_or_selectors(
             page,
-            [r"Connection\s+Request\s+Password", r"Senha\s+de\s+Requisi[çc][ãa]o"],
-            ["input[id*='conReqPwd' i]", "input[id*='conReqPass' i]"],
+            [r"Connection\s+Request\s+Password", r"Senha\s+(?:de|da)\s+(?:Requisi|Solicita)[çc][ãa]o"],
+            ["input[id*='conReqPwd' i]:visible", "input[id*='conReqPass' i]:visible", "input[id*='connReqPass' i]:visible"],
             cfg.tr069_connreq_password,
         )
 
@@ -610,11 +687,16 @@ class TPLinkTR069Driver(BaseCPEDriver):
                 success=False,
                 status_code="UNSUPPORTED_UI",
                 model=detected_model,
-                message="Could not locate ACS URL field on TP-Link CWMP page",
+                message="Could not locate ACS URL field on TP-Link/Mercusys CWMP page",
                 screenshot_path=shot,
             )
 
-        save_btn = page.locator("button:has-text('Salvar'), button:has-text('Save')").first
+        save_btn = page.locator(
+            "button:has-text('Salvar'):visible, a:has-text('Salvar'):visible, "
+            "button:has-text('Save'):visible, a:has-text('Save'):visible, "
+            "input[value='Salvar']:visible, input[value='Save']:visible"
+        ).first
+        save_btn.scroll_into_view_if_needed()
         save_btn.click()
         page.wait_for_timeout(2500)
 
@@ -622,7 +704,7 @@ class TPLinkTR069Driver(BaseCPEDriver):
             success=True,
             status_code="OK",
             model=detected_model,
-            message="TP-Link CWMP/TR-069 parameters applied",
+            message="TP-Link/Mercusys CWMP/TR-069 parameters applied",
         )
 
 

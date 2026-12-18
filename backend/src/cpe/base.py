@@ -152,38 +152,69 @@ class BaseCPEDriver:
     def matches(self, fp: CPEFingerprint) -> bool:
         raise NotImplementedError
 
+    def _dismiss_prelogin_modals(self, page: Page) -> None:
+        """Dismiss informational modals shown before login (e.g. Intelbras 'TR-069 Habilitado -> Ok, entendi')."""
+        dismiss = page.locator(
+            "#tr069-managed-btn-dismiss:visible, "
+            "div.dismiss-button:has-text('Ok, entendi'):visible, "
+            "button:has-text('Ok, entendi'):visible"
+        ).first
+        if dismiss.count() > 0:
+            try:
+                dismiss.click()
+                page.wait_for_timeout(1000)
+            except Exception:
+                pass
+
     def login(self, page: Page, fp: CPEFingerprint, passwords: List[str]) -> bool:
         """Attempt login using at most the exact candidate passwords from SGP (no brute force)."""
+        self._dismiss_prelogin_modals(page)
+
+        # Wait briefly for slow SPA login screens (TP-Link / Mercusys / Intelbras)
+        try:
+            page.locator("input[type='password']:visible").first.wait_for(state="visible", timeout=3500)
+        except Exception:
+            pass
+
         pass_input = page.locator("input[type='password']:visible").first
         if pass_input.count() == 0:
             # Already logged in or no auth form visible
             return True
 
         user_input = page.locator(
-            "input[type='text']:visible, input[name*='user' i]:visible, input[id*='user' i]:visible"
+            "input[type='text']:visible:not(.combobox-text):not([readonly]), "
+            "input[name*='user' i]:visible:not([readonly]), "
+            "input[id*='user' i]:visible:not([readonly])"
         )
         for pwd in passwords[:2]:
             if user_input.count() > 0:
                 current_val = (user_input.first.input_value() or "").strip()
                 if not current_val:
                     user_input.first.fill("admin")
+            pass_input = page.locator("input[type='password']:visible").first
+            if pass_input.count() == 0:
+                return True
             pass_input.fill(pwd)
             submit = page.locator(
+                "#pc-login-btn:visible, #subBtn:visible, "
                 "button[type='submit']:visible, input[type='submit']:visible, "
-                "button:has-text('Entrar'):visible, button:has-text('Login'):visible, "
-                "a:has-text('Login'):visible"
+                "button:has-text('Entrar'):visible, a:has-text('Entrar'):visible, "
+                "button:has-text('Login'):visible, a:has-text('Login'):visible, "
+                "a.button-button:visible"
             ).first
             if submit.count() > 0:
                 submit.click()
             else:
                 pass_input.press("Enter")
-            page.wait_for_timeout(2000)
+            page.wait_for_timeout(2500)
+
+            self._dismiss_prelogin_modals(page)
 
             # Check if still on login screen
             if page.locator("input[type='password']:visible").count() == 0:
                 return True
             body_l = (page.locator("body").inner_text() or "").lower()
-            if "tr-069" in body_l or "status" in body_l and "internet" in body_l:
+            if "tr-069" in body_l or ("status" in body_l and "internet" in body_l):
                 return True
         return False
 

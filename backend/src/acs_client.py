@@ -215,35 +215,58 @@ class FlashmanACSClient:
         return ACSCheckResult(found=False)
 
     def fetch_device_index_text(self) -> str:
-        """Load Flashman /devicelist (50/page) and return combined text for fast bulk verification."""
+        """Load ALL pages of Flashman /devicelist and return combined row text for bulk verification."""
         if self.context is None:
             return ""
         page = self._ensure_ui_logged_in()
         page.goto(f"{self.cfg.acs_url}/devicelist", wait_until="domcontentloaded")
         page.wait_for_timeout(1500)
-        sel = page.locator("select").first
-        if sel.count() > 0:
-            try:
-                sel.select_option("50")
-                ok_btn = page.locator("button:has-text('OK')").first
-                if ok_btn.count() > 0 and ok_btn.is_visible():
+
+        # Try switching page size to 50 via native select or MDB/Bootstrap dropdown
+        try:
+            switched = page.evaluate(
+                """() => {
+                    for (const sel of document.querySelectorAll('select')) {
+                        const opt = Array.from(sel.options).find(o => o.value === '50' || o.text.trim() === '50');
+                        if (opt) {
+                            sel.value = opt.value;
+                            sel.dispatchEvent(new Event('change', { bubbles: true }));
+                            return true;
+                        }
+                    }
+                    return false;
+                }"""
+            )
+            if switched:
+                ok_btn = page.locator("button:has-text('OK'):visible").first
+                if ok_btn.count() > 0:
                     ok_btn.click()
-                page.wait_for_timeout(1500)
-            except Exception:
-                pass
-        chunks = []
-        for pnum in range(1, 15):
+                page.wait_for_timeout(1800)
+        except Exception:
+            pass
+
+        chunks: list[str] = []
+        seen_pages: set[int] = set()
+        for pnum in range(1, 80):
+            seen_pages.add(pnum)
             rows = page.locator("#devices-table-content tr")
             row_texts = []
             for i in range(rows.count()):
                 txt = rows.nth(i).inner_text() or ""
                 if "online" in txt.lower() or "offline" in txt.lower() or "tr-069" in txt.lower():
-                    row_texts.append(txt)
-            chunks.append("\n".join(row_texts))
-            next_btn = page.locator(f"ul.pagination li a:text-is('{pnum + 1}')").first
+                    row_texts.append(" ".join(txt.split()))
+            if row_texts:
+                chunks.append("\n".join(row_texts))
+
+            next_num = pnum + 1
+            if next_num in seen_pages:
+                break
+            next_btn = page.locator(f"ul.pagination li a.change-page-link:text-is('{next_num}')").first
+            if next_btn.count() == 0:
+                next_btn = page.locator(f"ul.pagination li a:text-is('{next_num}')").first
             if next_btn.count() > 0 and next_btn.is_visible():
                 next_btn.click()
-                page.wait_for_timeout(1200)
+                page.wait_for_timeout(1100)
             else:
                 break
         return "\n".join(chunks)

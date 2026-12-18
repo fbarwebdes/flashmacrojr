@@ -137,6 +137,9 @@ class SpeedBahiaAgent:
                     threads.append(t)
 
                 dispatched = 0
+                retry_mode = False
+                retry_seen: set[str] = set()
+
                 while not self.should_stop():
                     if limit is not None and dispatched >= limit:
                         break
@@ -151,17 +154,22 @@ class SpeedBahiaAgent:
                             break
                         continue
 
-                    task = (
-                        self.db.get_client(single_client)
-                        if single_client
-                        else self.db.next_pending(include_retryable=False)
-                    )
+                    if single_client:
+                        task = self.db.get_client(single_client)
+                    else:
+                        task = self.db.next_pending(include_retryable=False)
+                        if task is not None:
+                            retry_mode = False
+                        elif retry_mode and retry_offline:
+                            task = self.db.next_pending(
+                                include_retryable=True, exclude_names=retry_seen
+                            )
 
                     if task is None:
                         # Drain active CPE workers before Pass 2 ACS sweep
                         work_q.join()
                         if self.db.list_by_status(["AGUARDANDO_ACS", "TIMEOUT_ACS"]):
-                            if interruptible_sleep(35, self.should_stop):
+                            if interruptible_sleep(25, self.should_stop):
                                 break
                             verified_now = self.verify_awaiting_acs(acs)
                             logger.info(
@@ -170,10 +178,12 @@ class SpeedBahiaAgent:
                             )
                             self._safe_export()
 
-                            if not self.should_stop() and self.db.list_by_status(
-                                ["AGUARDANDO_ACS", "TIMEOUT_ACS"]
+                            if (
+                                verified_now > 0
+                                and not self.should_stop()
+                                and self.db.list_by_status(["AGUARDANDO_ACS", "TIMEOUT_ACS"])
                             ):
-                                if not interruptible_sleep(85, self.should_stop):
+                                if not interruptible_sleep(60, self.should_stop):
                                     verified_2 = self.verify_awaiting_acs(acs)
                                     logger.info(
                                         "Second ACS verification sweep promoted %d CPE(s) to OK.",
@@ -181,11 +191,22 @@ class SpeedBahiaAgent:
                                     )
                                     self._safe_export()
 
-                        if retry_offline:
-                            task = self.db.next_pending(include_retryable=True)
+                        if retry_offline and not self.should_stop():
+                            if retry_mode:
+                                # Finished a full retry cycle; rest briefly before starting a fresh cycle
+                                retry_seen.clear()
+                                if interruptible_sleep(60, self.should_stop):
+                                    break
+                            retry_mode = True
+                            task = self.db.next_pending(
+                                include_retryable=True, exclude_names=retry_seen
+                            )
                         if task is None:
                             logger.info("Queue sweep complete. No remaining pending clients.")
                             break
+
+                    if retry_mode:
+                        retry_seen.add(task.client_name)
 
                     # Mark IN_PROGRESS transiently in memory by picking next row after SGP lookup
                     sgp_info = self._lookup_sgp_and_precheck(task, sgp, acs)
@@ -452,23 +473,24 @@ class SpeedBahiaAgent:
 
         logger.info("Pass 2: Checking %d configured CPE(s) in Flashman ACS...", len(pending_acs))
         index_text = acs.fetch_device_index_text().lower()
+        index_lines = [ln for ln in index_text.splitlines() if ln.strip()]
         promoted = 0
         for item in pending_acs:
             if self.should_stop():
                 break
             matched = False
             bidir = False
-            for needle in (item.pppoe_user, item.cpe_mac, item.cpe_mac.replace(":", ""), item.cpe_ip):
-                if needle and needle.lower() in index_text:
-                    matched = True
-                    exact = acs.find_cpe(
-                        pppoe_user=item.pppoe_user, mac=item.cpe_mac, wan_ip=item.cpe_ip
-                    )
-                    if exact.found and exact.online:
-                        bidir = exact.bidirectional
-                    elif exact.found and not exact.online:
-                        matched = False
-                    break
+            needles = [
+                n.lower()
+                for n in (item.pppoe_user, item.cpe_mac, item.cpe_mac.replace(":", ""), item.cpe_ip)
+                if n
+            ]
+            for ln in index_lines:
+                if any(n in ln for n in needles):
+                    if "online" in ln:
+                        matched = True
+                        bidir = "bidirecional" in ln
+                        break
 
             if matched:
                 acs_label = "Online+TR069+Bidirecional" if bidir else "Online+TR069"

@@ -159,18 +159,24 @@ class SGPClient:
         if re.search(r"/admin/cliente/\d+", page.url):
             return None
 
-        links = page.locator("a[href*='/admin/cliente/']")
+        links = page.locator("a[href*='/admin/cliente/']:visible")
         count = links.count()
         norm_target = " ".join(client_name.lower().split())
         best = None
-        for i in range(min(count, 25)):
+        first_numeric = None
+        for i in range(min(count, 35)):
             el = links.nth(i)
+            href = el.get_attribute("href") or ""
+            if not re.search(r"/admin/cliente/\d+", href):
+                continue
+            if first_numeric is None:
+                first_numeric = el
             txt = " ".join((el.inner_text() or "").lower().split())
             if txt == norm_target:
                 return el
             if norm_target in txt and best is None:
                 best = el
-        return best or (links.first if count > 0 else None)
+        return best or first_numeric
 
     def _read_outros_info(self, page: Page, info: SGPClientInfo) -> None:
         if info.client_id and f"/cliente/{info.client_id}/edit" not in page.url:

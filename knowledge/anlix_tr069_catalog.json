@@ -1,0 +1,1273 @@
+{
+  "source": "https://wiki.anlix.io/pt-br/tr069_config_manual",
+  "unsupported_known_models": [
+    "RF301K",
+    "C50"
+  ],
+  "brands": {
+    "2Flex": [
+      {
+        "model": "2F-FG300M",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1XOG0xX40zTg0w3iN5BfwpZCUS9CQb51O/view?usp=drive_link"
+      }
+    ],
+    "AmazonLabs": [
+      {
+        "model": "M-X122",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1kOiBgiIXrHsNHR8TUTeiZ1XP1HJe084Z/view?usp=drive_link"
+      }
+    ],
+    "C-Data": [
+      {
+        "model": "FD604GW-DG",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1XMnVRm6uZ0_JbyMY8PUcOirZbOXVMcZ-/view?usp=sharing"
+      }
+    ],
+    "Chima": [
+      {
+        "model": "SDN7754VACG2",
+        "hardware_version": "V3",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/10BFUSDpSgWXd6SwTb03gXgZ_KuwbD-R_/view?usp=drive_link"
+      },
+      {
+        "model": "SDN7757VACG4",
+        "hardware_version": "V3",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/19jzgVVexO9OEdLc_qhgMsUXRfid4YieL/view?usp=drive_link"
+      },
+      {
+        "model": "SDN8601GR1B",
+        "hardware_version": "V2",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1ETHVnuH0MoxFdoWur_SUUIN0JlG3I9F-/view?usp=drive_link"
+      },
+      {
+        "model": "SWR1200ACS",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1AFZHqXwNDfvC-FGLE7U1E5IPFnhh5_Hf/view?usp=drive_link"
+      },
+      {
+        "model": "SDN7758VACG4",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1YGZJik30ny0Hf8Ob3HxQp-oj3qz96-9E/view?usp=drive_link"
+      },
+      {
+        "model": "SDN7758VACG4",
+        "hardware_version": "V2",
+        "firmware": "V2.58.40P6T5S",
+        "manual_url": "https://drive.google.com/file/d/1c9QCHSCDVyysE_5lv2MOVdNV5akWdEru/view"
+      }
+    ],
+    "Cianet": [
+      {
+        "model": "GW24AC",
+        "hardware_version": "v2",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1B-sDnZL5KpiTBSZQzvxubmFxJ0cA-Nn8/view?usp=drive_link"
+      },
+      {
+        "model": "HW01N",
+        "hardware_version": "R310.1A",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1Y3kGflePhCiqBxveGzC6qpS-TcPE3jOE/view?usp=sharing"
+      },
+      {
+        "model": "HW12AC",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1yKPNLV690Wu92w9tOhdfPj5epHnXG8YA/view?usp=drive_link"
+      }
+    ],
+    "D-Link": [
+      {
+        "model": "DIR-615",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1ex8DD7gVF1QZGrg7X-WfRrCll7o2ojl7/view?usp=sharing"
+      },
+      {
+        "model": "DIR-841",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/13rnoRDEsGW8KyOK8GjQPiaQN40QGyJq-/view?usp=sharing"
+      },
+      {
+        "model": "DIR-842",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/13rnoRDEsGW8KyOK8GjQPiaQN40QGyJq-/view?usp=sharing"
+      },
+      {
+        "model": "DIR-2150",
+        "hardware_version": "",
+        "firmware": "1.0.0",
+        "manual_url": "https://drive.google.com/file/d/17g5vK1DxZPc3qMWc4D9Uz8ercNSRaChr/view"
+      }
+    ],
+    "Datacom": [
+      {
+        "model": "DM985-424",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1dRPOFHRk2V9t0VnKpk-THt_PLlXBFYbA/view?usp=sharing"
+      },
+      {
+        "model": "DM986-204",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1hRXDCtS0o1V7qyrk3N7z2bb3QdOrhBl-/view?usp=sharing"
+      },
+      {
+        "model": "DM986-204",
+        "hardware_version": "",
+        "firmware": "V3.6.0",
+        "manual_url": "https://drive.google.com/file/d/1ysLRL-Ls7FbRz-fvrvoAYEcJOkZBcPST/view"
+      },
+      {
+        "model": "DM986-414",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1-sneqbQMH1-t7TJoDrRDEY7Suz7uUMNd/view?usp=sharing"
+      },
+      {
+        "model": "DM955-5GT",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1qh00_xcvlXLub-U5CU4ynPgMkLnHZRxH/view?usp=drive_link"
+      },
+      {
+        "model": "DM955M-5GT",
+        "hardware_version": "",
+        "firmware": "V2.4.0",
+        "manual_url": "https://drive.google.com/file/d/1duS3HG9xYh4rZWEWsrMFA8hzvFJxRCQV/view?usp=drive_link"
+      },
+      {
+        "model": "DM986-416",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1WVFD9abJj9HxGVRJzbvYePuqb-rvXGEj/view?usp=drive_link"
+      },
+      {
+        "model": "DM986-416 AX30",
+        "hardware_version": "",
+        "firmware": "V1.0.0-240614",
+        "manual_url": "https://drive.google.com/file/d/1-rOFW9sQLEp3HYj8qhGWhWzJHlOix052/view?usp=sharing"
+      },
+      {
+        "model": "DM986-414Q",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1fzkfO9P2OGr_Pm83Q3jYITSJIQ6NNsZG/view?usp=drive_link"
+      }
+    ],
+    "Easy4Link": [
+      {
+        "model": "E4L-H5410WA",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1WHN1mNxQH3CBP4e-7_gFxy8TFKF1kBoh/view?usp=sharing"
+      }
+    ],
+    "Fast Wireless": [
+      {
+        "model": "FW323DAC",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1-AbTUMuYpG-EAMD6NqvAV1dpvWdGXiZi/view?usp=sharing"
+      }
+    ],
+    "Fiberhome": [
+      {
+        "model": "AN5506-02-F",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1svqJV49vdo7GHZR9R5XT4JFyo3ZVFAQk/view?usp=drive_link"
+      },
+      {
+        "model": "HG6145F",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1bhWdzyfOwGoH0SETLrjTWFRp38lOH9s2/view?usp=drive_link"
+      },
+      {
+        "model": "HG6143D",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1pazsDBlCSA5VPG_s583We1f-7fYVgX5l/view?usp=drive_link"
+      },
+      {
+        "model": "HG6245D",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1JiMcyol5W2-7hN9kky_xIjGfw8yu4mjd/view?usp=sharing"
+      },
+      {
+        "model": "HG6143D3",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1kJPglmViUASd13cCDcegUg7hpwfnsTVC/view?usp=sharing"
+      },
+      {
+        "model": "HG6145D2",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1hG3gJjTtoSVCmaGWSUPWsZv53kfJxlbU/view?usp=drive_link"
+      },
+      {
+        "model": "HG6145F3",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1_ZDfQpFZPkpG2rEaRgj5J3FM89ZixQa7/view?usp=sharing"
+      },
+      {
+        "model": "SR1041E/SR120-A",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1ouivo8g4V8V_zRjjm18qHx4125oGJNEL/view?usp=sharing"
+      },
+      {
+        "model": "SR1021E",
+        "hardware_version": "SR1021E_R1A",
+        "firmware": "RP0101",
+        "manual_url": "https://drive.google.com/file/d/1YFNjGja0i2zcR9dA3RV21s18-HC9foN_/view?usp=sharing"
+      }
+    ],
+    "GFiber": [
+      {
+        "model": "HG323DAC",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1r5g0Wi0ugHmgZfeX3TXF6KILGXs6mz2z/view?usp=sharing"
+      }
+    ],
+    "Greatek": [
+      {
+        "model": "GWR1200 AC",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1Tdk8eIaDaJu_bbQxGxQIhrU1lFEBVDwx/view?usp=sharing"
+      },
+      {
+        "model": "G421R",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1_q64TFB-tMsBZIH5KlBnrTEX2GMA69XP/view?usp=sharing"
+      },
+      {
+        "model": "GWR300N",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1ihZ0CiF9UfmAiP2czNeU2Myg5-kMZqpS/view?usp=drive_link"
+      },
+      {
+        "model": "GWR1500AX",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/19yUxTlBUTr2D5OXpy4pCJ-wUT_KTVROl/view?usp=drive_link"
+      },
+      {
+        "model": "GWR2100AC",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/174E2KQ1DTyIUJWM2ylBLWUVo6J4ujOMu/view?usp=drive_link"
+      }
+    ],
+    "Huawei": [
+      {
+        "model": "AX2",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1tcphnB8oA9ivdTmZQWb_XfQxfQd5ZQLm/view?usp=sharing"
+      },
+      {
+        "model": "AX2S",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1tcphnB8oA9ivdTmZQWb_XfQxfQd5ZQLm/view?usp=sharing"
+      },
+      {
+        "model": "AX3",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1tcphnB8oA9ivdTmZQWb_XfQxfQd5ZQLm/view?usp=sharing"
+      },
+      {
+        "model": "AX3S",
+        "hardware_version": "",
+        "firmware": "3.0.0.43(09)",
+        "manual_url": "https://drive.google.com/file/d/12LQUgTW3bKSFbxMqEBENUkT0j-CPeB9T/view?usp=sharing"
+      },
+      {
+        "model": "AX3S",
+        "hardware_version": "",
+        "firmware": "4.2.0.52(SP3C947)",
+        "manual_url": "https://drive.google.com/file/d/1i0zekOxzRLPS2XlmXMwbIVe8KGftmNpQ/view?usp=sharing"
+      },
+      {
+        "model": "WS5200",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1tcphnB8oA9ivdTmZQWb_XfQxfQd5ZQLm/view?usp=sharing"
+      },
+      {
+        "model": "WS5200-40",
+        "hardware_version": "V3",
+        "firmware": "10.0.5.7(C947)",
+        "manual_url": "https://drive.google.com/file/d/1DSGLObXIilbJc8a3l0CPBV8S4kKfQ537/view"
+      },
+      {
+        "model": "EG8143A5",
+        "hardware_version": "",
+        "firmware": "V5R019C20S168",
+        "manual_url": "https://drive.google.com/file/d/1yfEP7OYAfYBA-ArHlYLX5VQqSF-SOruC/view"
+      },
+      {
+        "model": "EG8145V5",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1zD_IVdqfErOgXOpG-kc3dVRt5Seas6Ex/view?usp=sharing"
+      },
+      {
+        "model": "EG8145V5",
+        "hardware_version": "v2",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1zD_IVdqfErOgXOpG-kc3dVRt5Seas6Ex/view?usp=sharing"
+      },
+      {
+        "model": "EG8145X6",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1zD_IVdqfErOgXOpG-kc3dVRt5Seas6Ex/view?usp=sharing"
+      },
+      {
+        "model": "EG8145X6-10",
+        "hardware_version": "343D.A",
+        "firmware": "V5R022C00S265",
+        "manual_url": "https://drive.google.com/file/d/1m59RqKvoEMVMTTpO_IyeEuSFvy7Ch2so/view?usp=sharing"
+      },
+      {
+        "model": "EG8247W5",
+        "hardware_version": "14ED.A",
+        "firmware": "V5R020C00S060",
+        "manual_url": "https://drive.google.com/file/d/1Z1wksJKiFUWAQOZu-3ZrCKeouW2-ixRF/view?usp=drive_link"
+      },
+      {
+        "model": "HG8120C",
+        "hardware_version": "",
+        "firmware": "V3R016C10S115",
+        "manual_url": "https://drive.google.com/file/d/1QnpNZskdacxhrqMf2Kav76YHaaWM7NOf/view"
+      },
+      {
+        "model": "HG8120H",
+        "hardware_version": "",
+        "firmware": "V3R015C10S150",
+        "manual_url": "https://drive.google.com/file/d/1FJv5JCZ4ZY3qhIN0_3sH5pHzTjkrmEOB/view"
+      },
+      {
+        "model": "HG8121H",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1Np26-9ipcVamPAIZqnMi7q2-p1-mMVh8/view?usp=sharing"
+      },
+      {
+        "model": "HG8245Q2",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1D88InoY2e-zQEoUnQGMtgvfZ24b73Ceg/view?usp=sharing"
+      },
+      {
+        "model": "HG8247H5",
+        "hardware_version": "",
+        "firmware": "V5R019C10S380",
+        "manual_url": "https://drive.google.com/file/d/19HCG9EETW0mGhkCg0Yvwqeejt0GGnYaB/view"
+      },
+      {
+        "model": "HG8546M",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/19ewKembb5XEy51dJOD-daB02miDxbiG5/view?usp=drive_link"
+      },
+      {
+        "model": "HG8546V5",
+        "hardware_version": "",
+        "firmware": "V6R020C10S050",
+        "manual_url": "https://drive.google.com/file/d/1M1DUD4K91TYoLvec1kP-f5j6-95fUk1l/view?usp=sharing"
+      },
+      {
+        "model": "HS8546V5",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1TABE48EXNyj1WrxrUY3CdymlDk5YMO9Q/view?usp=drive_link"
+      },
+      {
+        "model": "EG8245W5-6T",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1D3jr5-W4rI1zJiyygSOZNQQCCYhk4r3a/view?usp=drive_link"
+      },
+      {
+        "model": "HG8145V5-V2",
+        "hardware_version": "",
+        "firmware": "HG8M8145V5G270",
+        "manual_url": "https://drive.google.com/file/d/1Lsom24hQOdTtCAoIfAjYW0pEhgRwlE_0/view?usp=drive_link"
+      },
+      {
+        "model": "HG8145V5",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1wTZ2aBcJiK8-EMiRv4WJdF2mpa9npQHB/view?usp=drive_link"
+      },
+      {
+        "model": "HG8245W5-6T",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1FQ_o07MH6gDxR45VUonIviXKdczziIDf/view?usp=drive_link"
+      },
+      {
+        "model": "HS8545M5",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1mEenbGVumj5QfSaBjkU1LRRfkKhb5gUt/view?usp=drive_link"
+      },
+      {
+        "model": "K662c",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1WeHS6IMcV2XTzyLbi4zXULXPNUiMFrrn/view?usp=sharing"
+      },
+      {
+        "model": "WA8021V5",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1mofuq8cnpbL8PPRtYg2doNnR8kXLcFTS/view?usp=drive_link"
+      },
+      {
+        "model": "WS7200-30 (AX3 PRO)",
+        "hardware_version": "",
+        "firmware": "10.0.5.32(C947)",
+        "manual_url": "https://drive.google.com/file/d/1NueCkoAKueclLXCqVyEWF4zBQFtmeQE5/view"
+      }
+    ],
+    "Hurakall": [
+      {
+        "model": "ST-1001-FL",
+        "hardware_version": "",
+        "firmware": "1.1.0",
+        "manual_url": "https://drive.google.com/file/d/1x6HwF1OraAWWmL65raeIBENJwlxvpx3i/view?usp=sharing"
+      }
+    ],
+    "Intelbras": [
+      {
+        "model": "Action RG1200",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1CaRBq67XR-TE9SjE3fWrqsEAsuLYB8kX/view?usp=sharing"
+      },
+      {
+        "model": "AX1800",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1yP2_dr2mKIkUxxtVkcdxr7_UPlmrxjCM/view?usp=sharing"
+      },
+      {
+        "model": "W4-300F",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1fEt0lm9xca8gJOFll4dFd3s5LXX5b9HR/view?usp=sharing"
+      },
+      {
+        "model": "W5-1200GS",
+        "hardware_version": "",
+        "firmware": "1.28.3",
+        "manual_url": "https://drive.google.com/file/d/1YVMYdUfbb-9IHgKNZGTD1Jfl9kP1vk5R/view?usp=drive_link"
+      },
+      {
+        "model": "W5-1200G",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1uhppu42IPtNbJUHejO5vYJ0Lz3exgZvR/view?usp=drive_link"
+      },
+      {
+        "model": "WiFiber 120AC",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1nZuRZyD98-8OiqxwDvv5G2vq0LbGjy4U/view?usp=sharing"
+      },
+      {
+        "model": "WiFiber 121AC",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1nZuRZyD98-8OiqxwDvv5G2vq0LbGjy4U/view?usp=sharing"
+      },
+      {
+        "model": "WiFiber 1200R",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/19NhL9nQohJfYbCjINVnMPhXgau0Tfee6/view?usp=sharing"
+      },
+      {
+        "model": "Twibi",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1FPTwWo8UKXppq9B4u-HCM_pWmtEUzTb-/view?usp=sharing"
+      },
+      {
+        "model": "RX1500",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1u3Jsx7qCoPbuI_p2QfQYQ86_7_3eUW20/view?usp=sharing"
+      },
+      {
+        "model": "GF1200",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/12eR7q_H0XldyveA4P3gYhqCUf3g24oBw/view?usp=sharing"
+      },
+      {
+        "model": "GX3000",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1V1e228eduxY7cMd3XhSBj5bXA8JIoZxc/view?usp=drive_link"
+      },
+      {
+        "model": "IH3000",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1G8wznI3929LzqmYd_dGDQ5WO3ZPA4agz/view?usp=drive_link"
+      },
+      {
+        "model": "W6-1500",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/11yFmQDgFKXFQleoSR_hMfaKNACV1qzmA/view?usp=drive_link"
+      }
+    ],
+    "Mercusys": [
+      {
+        "model": "MR30G",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1L2qSWzB_B7YWuqNFgncY6SlmxzvsGhZF/view?usp=sharing"
+      },
+      {
+        "model": "MR60X",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1NpN6IfdOy_Rr0Kd9QjuGaOPQyvHwh2sS/view?usp=sharing"
+      }
+    ],
+    "Multilaser": [
+      {
+        "model": "RE708",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/12cWmZzJkxw-bYGWq72S0tJC1bU0VWKZO/view?usp=sharing"
+      }
+    ],
+    "Next Fiber": [
+      {
+        "model": "NXF-425AC",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1P3h_KOYKstBhoL1DM76dEcTvMggo39U2/view?usp=sharing"
+      }
+    ],
+    "Nokia": [
+      {
+        "model": "G-0425G-C",
+        "hardware_version": "",
+        "firmware": "3FE49568IJJL06",
+        "manual_url": "https://drive.google.com/file/d/1LV8ENJ0DvTeWYWGQKegFSw0YIO_mz9Gs/view"
+      },
+      {
+        "model": "G-1426-MA",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1r6027GVJ1QfrEd4ULSRPv3lscbJLzst9/view?usp=drive_link"
+      },
+      {
+        "model": "G-1426-MB",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1951xNV7CXL9qgNOw0EArKfCX-eM71yIe/view?usp=drive_link"
+      },
+      {
+        "model": "Beacon One",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/19xCvC_ViClKwMLLLesJHJN999LXCd59J/view?usp=sharing"
+      },
+      {
+        "model": "G-140W-C",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1MnPnb5TjXH420P5MV4X-EZ4_RRDq5ey5/view?usp=sharing"
+      },
+      {
+        "model": "G-2425G-A",
+        "hardware_version": "",
+        "firmware": "3FE49025IJJJ31",
+        "manual_url": "https://drive.google.com/file/d/1FRXOgiggLXTTZlRY6ml-Wbb8ogOsLfRM/view?usp=drive_link"
+      },
+      {
+        "model": "G-140W-H",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1LznwyJJ5f5yo2lVP5NrwKEIQWw8rQJQc/view"
+      },
+      {
+        "model": "G-1425G-A",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1j3rpgoqGaYtr17julOhqeiQiOBCviWwt/view?usp=sharing"
+      },
+      {
+        "model": "G-1426G-A",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/11fK1BL1sQ8V0d8fCT_JQzKWIx_qSRroj/view?usp=sharing"
+      },
+      {
+        "model": "G-240W-F",
+        "hardware_version": "3FE46597AAAA",
+        "firmware": "3FE46606IJIJ31",
+        "manual_url": "https://drive.google.com/file/d/1UBTeGcyq5IyfM_wVSyEqWmryWhXWBL4l/view?usp=drive_link"
+      },
+      {
+        "model": "G-2425G-A",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1HNasVOjiik4xUfldg9YOwFBQQJUyJZCP/view?usp=sharing"
+      },
+      {
+        "model": "G-2425G-B",
+        "hardware_version": "3FE48296BDAA",
+        "firmware": "3FE49026IJHL28",
+        "manual_url": "https://drive.google.com/file/d/1crbmhoDh5_cG2yFW_X7yeDNA9Agc3S3w/view?usp=drive_link"
+      },
+      {
+        "model": "G-2426G-A",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1p7aMHKF-ZaUeykIj1monG_X2iMVFp9IC/view?usp=drive_link"
+      },
+      {
+        "model": "G-120W-F",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1qDCzS4CnZwCSRaRy_fH9bcnY7SbsMHOc/view?usp=sharing"
+      }
+    ],
+    "Parks": [
+      {
+        "model": "Fiberlink 411",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1fdA2ZM3dyHFstgjhUft9K0jxxHJ-8qDW/view?usp=sharing"
+      },
+      {
+        "model": "Fiberlink 501",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/11JNIAcS39d0f0etj9OwJAzGf0CxYAN4L/view?usp=sharing"
+      },
+      {
+        "model": "Fiberlink 511",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1EhW-t7Nmox2JZptIpQUJa7OgiQsDk0_3/view?usp=drive_link"
+      },
+      {
+        "model": "Fiberlink 611",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1sYVk1AfwZPglszJYzxCMxthQDefmjp_8/view?usp=drive_link"
+      },
+      {
+        "model": "PK500",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1wifYnzUKvVJlBfpPeN_SME-Zbr7Tbgw8/view?usp=drive_link"
+      }
+    ],
+    "Phyhome": [
+      {
+        "model": "P20",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1_-LnjXVa9nXQlfPzt-levj-p_Ch1z13l/view?usp=sharing"
+      }
+    ],
+    "Raisecom": [
+      {
+        "model": "HT803G",
+        "hardware_version": "Rev N",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/19YiP2xTs08qV-XF-JwldCikNRpYG5g6w/view?usp=sharing"
+      },
+      {
+        "model": "HT803G",
+        "hardware_version": "Rev T",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1O4mhPj62coJZOIayvfgwDdm1gSOCWnbr/view?usp=sharing"
+      },
+      {
+        "model": "HT803G-WS2",
+        "hardware_version": "Rev M.00(GJ01)",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/13S1irCcz3kLMfQNccXWDNlWarTfmHA51/view?usp=drive_link"
+      }
+    ],
+    "Shoreline": [
+      {
+        "model": "SH1020W",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1uSmFyhcOh42Fat_gMJYNxpHf5KbFaWts/view?usp=sharing"
+      },
+      {
+        "model": "SH1030WF",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1gUMgMhDiG0RQflMItXMSXFRKE0JyVQix/view?usp=sharing"
+      },
+      {
+        "model": "SH1020W",
+        "hardware_version": "",
+        "firmware": "V4.0-23071441",
+        "manual_url": "https://drive.google.com/file/d/1eUeQmiU5QUDd3tzTFoUK6tnW3mBllpB7/view?usp=sharing"
+      },
+      {
+        "model": "SH1505WF",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1p0bdYLgt5Cw-mtLbSh_RoXAGSrrCNVv3/view?usp=drive_link"
+      },
+      {
+        "model": "SH1500RW",
+        "hardware_version": "",
+        "firmware": "[V1.0.8]",
+        "manual_url": "https://drive.google.com/file/d/1YngO_u4L2H297LnC83Zx3CrAb4H6myLl/view?usp=drive_link"
+      }
+    ],
+    "Sumec": [
+      {
+        "model": "SM162242",
+        "hardware_version": "",
+        "firmware": "V2.0.1--E230714",
+        "manual_url": "https://drive.google.com/file/d/1a3dYpBr-3miLntz7o4ivFMr8M6nvvygO/view"
+      },
+      {
+        "model": "SM164242",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1Xkfe2-SHimZyRZ3a9bTui4j2EpGBctGP/view?usp=sharing"
+      }
+    ],
+    "Tellescom": [
+      {
+        "model": "TLSC5000",
+        "hardware_version": "",
+        "firmware": "ISPTLSC5KV004",
+        "manual_url": "https://drive.google.com/file/d/18wLwjcGQ3I1Mvk61d7Ak2giU7cR3jvgf/view?usp=sharing"
+      }
+    ],
+    "Tenda": [
+      {
+        "model": "HG6",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/16Z-TnpNiI0T57N5EDaiUMWI6c4Fp6F5m/view?usp=drive_link"
+      },
+      {
+        "model": "HG7",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/153qohOt76IgKrkdOBIq7ImGAiQb6Le_H/view?usp=sharing"
+      },
+      {
+        "model": "HG7C",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1E7jxc7ZjMlBzSPpive8VndqijYhEhAQ6/view?usp=drive_link"
+      },
+      {
+        "model": "HG9",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1MjcqHnloFisYH6XINgTUi9rZUzFGCyOY/view?usp=sharing"
+      },
+      {
+        "model": "AC10",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1Mmgu8kSzJFd2qiDpyofq3u5d21fbtSB3/view?usp=sharing"
+      },
+      {
+        "model": "TX2PRO",
+        "hardware_version": "V1",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/16gKjHyNIxWZ9VCctD-n-TqboNzDqP-7g/view?usp=drive_link"
+      }
+    ],
+    "Think": [
+      {
+        "model": "TK-ONU-AC-D",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1AcXHH6XptUtytCnD-PzaaKLX4-KY-LTm/view?usp=sharing"
+      },
+      {
+        "model": "ONUAX3000",
+        "hardware_version": "",
+        "firmware": "V4.0.5",
+        "manual_url": "https://drive.google.com/file/d/111ucbsN9rh6HrdFaIxOU-Z_K_2ALHOMt/view?usp=drive_link"
+      },
+      {
+        "model": "ONUAX3000",
+        "hardware_version": "",
+        "firmware": "V4.0.8",
+        "manual_url": "https://drive.google.com/file/d/13-t-8iHI4tvFTL0vtBlIXplLHp2yIVb1/view?usp=sharing"
+      },
+      {
+        "model": "ONUAX3000v",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/125KBxn5-Rcl6SZtE1Q0VB04n8fAYFIkG/view?usp=drive_link"
+      },
+      {
+        "model": "TKONU2PDP",
+        "hardware_version": "",
+        "firmware": "V6.6.2G4.2",
+        "manual_url": "https://drive.google.com/file/d/1lUWfIUBXCRraU-ujPrxC8btnl8OGa-Cp/view?usp=sharing"
+      },
+      {
+        "model": "TKONU2PDPX",
+        "hardware_version": "",
+        "firmware": "8.6.2G4.1",
+        "manual_url": "https://drive.google.com/file/d/1JpmP1deYYGHjBNLLlx9a5JHrlT7fskR7/view?usp=sharing"
+      },
+      {
+        "model": "TKONU4PDPX",
+        "hardware_version": "",
+        "firmware": "HGUV8.6.2G02",
+        "manual_url": "https://drive.google.com/file/d/1iJWLfFbPMmIPkR6t7dxB4GUTjJ7vc_Cj/view"
+      },
+      {
+        "model": "TKONU4PDP",
+        "hardware_version": "",
+        "firmware": "HGUV6.6.2G02.1",
+        "manual_url": "https://drive.google.com/file/d/1nfbQ94hdL7uPuTDXffGdXftYlww7IZ4D/view?usp=drive_link"
+      },
+      {
+        "model": "WAVE-AX1500",
+        "hardware_version": "",
+        "firmware": "V3.0.1",
+        "manual_url": "https://drive.google.com/file/d/1vWOlgUvuo5xy8JgpDze8jeqYIUNX0Geg/view?usp=sharing"
+      }
+    ],
+    "Totolink": [
+      {
+        "model": "A3002R",
+        "hardware_version": "v2",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1sv69BDO_NNAW6vBdrFSA5_sR_DD8Qfmm/view?usp=sharing"
+      }
+    ],
+    "TP-Link": [
+      {
+        "model": "Archer AX12",
+        "hardware_version": "",
+        "firmware": "1.1.22 Build 20240311 Rel. 73956",
+        "manual_url": "https://drive.google.com/file/d/1QexoCjxYI5aGoJw5fTrAMOrrG8T1MDL3/view"
+      },
+      {
+        "model": "Archer AX12",
+        "hardware_version": "",
+        "firmware": "1.1.21 BUILD 20231127 REL. 47645",
+        "manual_url": "https://drive.google.com/file/d/1gnpZ0T0c3an40zJYGhdiw-ft38rZojYM/view?usp=sharing"
+      },
+      {
+        "model": "Archer C5",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/11JdI69njR_7Q3Bwa2uemLfyuK0Ht10BD/view?usp=sharing"
+      },
+      {
+        "model": "Archer C6",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1iW0VdjQIeU9F_6O4vzG0LtqRRM3KwjQz/view?usp=drive_link"
+      },
+      {
+        "model": "Archer C20",
+        "hardware_version": "",
+        "firmware": "3.16.0 0.9.1 V6038.0 BUILD 201117 REL.47014N",
+        "manual_url": "https://drive.google.com/file/d/1w1-M7m1tqjZCSLc7gFPBjVIARluYMu_d/view"
+      },
+      {
+        "model": "Archer C20",
+        "hardware_version": "Preset_v4",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1FKoT6mE9EWOmX3iWuWaoSS6kzVEh13BG/view?usp=sharing"
+      },
+      {
+        "model": "Archer C20",
+        "hardware_version": "Preset_v5",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1FKoT6mE9EWOmX3iWuWaoSS6kzVEh13BG/view?usp=sharing"
+      },
+      {
+        "model": "Archer C80",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1UzoclLTeWzIUst1uIj-pawFf_CVook9A/view?usp=drive_link"
+      },
+      {
+        "model": "Archer XR500V",
+        "hardware_version": "",
+        "firmware": "1.1.0 0.8.0 v5009.0 Build 220804 Rel.22599n",
+        "manual_url": "https://drive.google.com/file/d/18YWV4uKA3YqD6U4Svp7S6MbDFG6QYVTR/view?usp=sharing"
+      },
+      {
+        "model": "EC220-G5",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1hsK_LAcUz5zALUqSWo23aIRithEcLjks/view?usp=sharing"
+      },
+      {
+        "model": "EC220-G5",
+        "hardware_version": "v2.20",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1hsK_LAcUz5zALUqSWo23aIRithEcLjks/view?usp=sharing"
+      },
+      {
+        "model": "EX220",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1hsK_LAcUz5zALUqSWo23aIRithEcLjks/view?usp=sharing"
+      },
+      {
+        "model": "EX220",
+        "hardware_version": "v1.29",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/16zJXZMwXpG5UbntndSetmwD9L30k-oD_/view?usp=sharing"
+      },
+      {
+        "model": "EX520",
+        "hardware_version": "EX520 v1.0 00000000",
+        "firmware": "0.1.0 3.0.0 v60b4.0 Build 241015 Rel.68249n",
+        "manual_url": "https://drive.google.com/file/d/1vElWAgMZVfcoqAf9LByy8QsMZTJdUaog/view?usp=drive_link"
+      },
+      {
+        "model": "EC220-G5",
+        "hardware_version": "v3",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1djRAwJ2HUeRpYMqqmhA9BOPhj4jIKxDw/view?usp=sharing"
+      },
+      {
+        "model": "EC225-G5",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1LiDp72DVskczyhppRaXalT7MxtUKaEmH/view?usp=sharing"
+      },
+      {
+        "model": "EC225-G5",
+        "hardware_version": "",
+        "firmware": "1.13.2 BUILD 231012 REL.41933N(5553)",
+        "manual_url": "https://drive.google.com/file/d/1frbaWXpLZiAXdtPOomDJNl1H-p2qh_yc/view?usp=sharing"
+      },
+      {
+        "model": "EC230-G1",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1a0-EMp7Wwq6IdmQarrnHXClhxtGicwxB/view?usp=drive_link"
+      },
+      {
+        "model": "HC220-G5",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1S1S7bls8JFojLgE3j7E1VG9fbULDRijc/view?usp=sharing"
+      },
+      {
+        "model": "XC220-G3",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1cKt_GnnSH6ZoJ5zLJa6hQMsJbxTh7rIK/view?usp=sharing"
+      },
+      {
+        "model": "EX141",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1L0bwHaUlVD05ySvfBHItdSPBiBScU0bF/view?usp=drive_link"
+      },
+      {
+        "model": "EX510",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1cKt_GnnSH6ZoJ5zLJa6hQMsJbxTh7rIK/view?usp=sharing"
+      },
+      {
+        "model": "EX511",
+        "hardware_version": "",
+        "firmware": "V2.8 [2.0_0.7_0 3.0.0_build 240930]",
+        "manual_url": "https://drive.google.com/file/d/187CjaswpfUMtYyr8n-VlnkrZ3VCHxpi2/view?usp=drive_link"
+      },
+      {
+        "model": "EX511",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1WFXiTAjkPOThNhAetU4rEmVkAmlNx_Yp/view?usp=sharing"
+      },
+      {
+        "model": "WR840N",
+        "hardware_version": "v6",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1Op5iSwag1NUPRsGcITKpUeGk0jCj-Rtg/view?usp=sharing"
+      },
+      {
+        "model": "HX220",
+        "hardware_version": "",
+        "firmware": "0.15.0 2.0.0 V605F.0 BUILD 231128 REL.28166N",
+        "manual_url": "https://drive.google.com/file/d/1W2v4j8hqq5HF03x_9EE05P4POIQBpr0q/view?usp=sharing"
+      },
+      {
+        "model": "XX230",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1MkxWrAzVzUNEaK4aMqUpRpJ-LhCN-IbR/view?usp=sharing"
+      },
+      {
+        "model": "XX230v",
+        "hardware_version": "",
+        "firmware": "0.12.0 3.0.0 V6066.0 BUILD 240319 REL.37770N",
+        "manual_url": "https://drive.google.com/file/d/1iWuT20N_JML7bOnObLiuBIcxVV8YOgmw/view"
+      },
+      {
+        "model": "HC220 G5",
+        "hardware_version": "",
+        "firmware": "0.15.0 2.0.0 v605e.0 Build 231130 Rel.28667n",
+        "manual_url": "https://drive.google.com/file/d/1QluwbwJZmMSif1-_cshgRUHki4Hbzle7/view?usp=sharing"
+      },
+      {
+        "model": "Archer AX10",
+        "hardware_version": "",
+        "firmware": "1.3.3 BUILD 20220815 REL. 43063",
+        "manual_url": "https://drive.google.com/file/d/1RAihGxt51dDFPP58y8Mb2d29nwIT8ldX/view?usp=drive_link"
+      },
+      {
+        "model": "XX530v",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1aXpZlkzKOW8HGqLb5cVUEEg-3tZkb13J/view?usp=drive_link"
+      }
+    ],
+    "Unee / Stavix": [
+      {
+        "model": "G421R",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1QVVgPJCVdikjib9q_aMFqtU3zmasFu5c/view?usp=sharing"
+      },
+      {
+        "model": "UN1200X-AC",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1nmtbtUvBLdsXEFPD0WURKIzgRJi9VZYe/view?usp=drive_link"
+      },
+      {
+        "model": "UN1200GX-4AC",
+        "hardware_version": "",
+        "firmware": "V4.1.5-250923",
+        "manual_url": "https://drive.google.com/file/d/1szTBAnhdOLxM25U2kf8ocXquXY2HlgFw/view?usp=drive_link"
+      },
+      {
+        "model": "UN1800X-AX",
+        "hardware_version": "",
+        "firmware": "V1.0.2.9587.1",
+        "manual_url": "https://drive.google.com/file/d/1RBm_ZfLc1CWnDV0W2jaMGYskD7vD-8Me/view"
+      }
+    ],
+    "V-solution": [
+      {
+        "model": "HG323DAC",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1dQH3PN1wbfXjk9WenugJSyu7ckG7XLsP/view?usp=sharing"
+      }
+    ],
+    "XSirius": [
+      {
+        "model": "XSI-G210-W6",
+        "hardware_version": "",
+        "firmware": "V4.0.0",
+        "manual_url": "https://drive.google.com/file/d/1nuwJ0BaL52oPcSsCH7WVrBcpYTyzWlHa/view?usp=sharing"
+      },
+      {
+        "model": "XSI-G410-W6",
+        "hardware_version": "V1.0",
+        "firmware": "V1.0.0.3r7",
+        "manual_url": "https://drive.google.com/file/d/13yk2TafpC4s8gxDaOmFzFYr-9fxZQWpN/view?usp=drive_link"
+      }
+    ],
+    "ZTE": [
+      {
+        "model": "E2320",
+        "hardware_version": "V9.4.0",
+        "firmware": "V9.0.0P2_MUL",
+        "manual_url": "https://drive.google.com/file/d/1ta6L03WkMzXseCNRw6o_yc32k6Ycg-ra/view?usp=drive_link"
+      },
+      {
+        "model": "F6600P",
+        "hardware_version": "",
+        "firmware": "V9.0.10P6N47",
+        "manual_url": "https://drive.google.com/file/d/1iOvfWE6wJ2WGiZji2gmChNbKkp3hLpxA/view"
+      },
+      {
+        "model": "F6600R",
+        "hardware_version": "",
+        "firmware": "V9.0.10.P6N47",
+        "manual_url": "https://drive.google.com/file/d/1zwa5I4QPD4xra67NVnIZb3t9bW2TILo0/view?usp=sharing"
+      },
+      {
+        "model": "F670",
+        "hardware_version": "",
+        "firmware": "V1.5.3.00.04A",
+        "manual_url": "https://drive.google.com/file/d/1bF3lBx_FdVT2hZ9Lkogfre1TKBKbZNbe/view?usp=drive_link"
+      },
+      {
+        "model": "F673A",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1C2MmEMfMz7jXwv-VJ8hzbwdtc6oNKzal/view?usp=sharing"
+      }
+    ],
+    "ZTE / Multilaser": [
+      {
+        "model": "F6600P",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1ump3q8lU82w0Lvw9AIJmKg5_Ng-pEB9N/view?usp=sharing"
+      },
+      {
+        "model": "F6600P",
+        "hardware_version": "",
+        "firmware": "V9.0.10P6N6",
+        "manual_url": "https://drive.google.com/file/d/1kyakgTQgsjhNPR57V_EA6IWBLJ3b5OeY/view"
+      },
+      {
+        "model": "F6600",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1Ax5vDYR61z4mQUlC9_z7yd4fCIK_kHw5/view?usp=sharing"
+      },
+      {
+        "model": "F660",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1aN71koxp7D-gOw9csZjbmhTTzQnuKmVv/view?usp=sharing"
+      },
+      {
+        "model": "F680",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1aN71koxp7D-gOw9csZjbmhTTzQnuKmVv/view?usp=sharing"
+      },
+      {
+        "model": "F670L",
+        "hardware_version": "v9.0",
+        "firmware": "V9.0.11P1N9",
+        "manual_url": "https://drive.google.com/file/d/16GqAkmK76Lkg1ILRRWBOrNT_29zkmg4L/view?usp=sharing"
+      },
+      {
+        "model": "F670L",
+        "hardware_version": "v2.134.0",
+        "firmware": "V1.1.10P8N2B",
+        "manual_url": "https://drive.google.com/file/d/1_moLKkxXLnOVczIJD5qUkOQBbc7kGJmE/view?usp=drive_link"
+      },
+      {
+        "model": "F670L",
+        "hardware_version": "v7.1",
+        "firmware": "V7.1.10P1T2",
+        "manual_url": "https://drive.google.com/file/d/1aN71koxp7D-gOw9csZjbmhTTzQnuKmVv/view?usp=sharing"
+      },
+      {
+        "model": "F6201B",
+        "hardware_version": "v9.3.12",
+        "firmware": "V9.3.10P7N6",
+        "manual_url": "https://drive.google.com/file/d/1twMMR6F2zkOLg4pU0oZtufpCh5EhpKEB/view?usp=drive_link"
+      },
+      {
+        "model": "F8648P",
+        "hardware_version": "V2.0",
+        "firmware": "V2.0.12P6N2",
+        "manual_url": "https://drive.google.com/file/d/1DNSpyTXnVMac6wJRX8LtbG7fNS1nw4hM/view?usp=drive_link"
+      },
+      {
+        "model": "H196A",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1hgSdmdlNLr7NZI2dxzgOXYV0Onp1d84l/view?usp=sharing"
+      },
+      {
+        "model": "H198A",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1be_3Ev81y2EYq5Iz3YFabe8IQeGBG_QT/view?usp=sharing"
+      },
+      {
+        "model": "H199A",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1be_3Ev81y2EYq5Iz3YFabe8IQeGBG_QT/view?usp=sharing"
+      },
+      {
+        "model": "H3601P",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1jJmF_NhkKszg90piZCpqmg5lt8uAguLc/view?usp=drive_link"
+      },
+      {
+        "model": "ZT199",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1be_3Ev81y2EYq5Iz3YFabe8IQeGBG_QT/view?usp=sharing"
+      }
+    ],
+    "Zyxel": [
+      {
+        "model": "EMG3524-T10A",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1BV_lPn4QaPJSUJwzjmCipPdbnWKyKxvZ/view?usp=sharing"
+      },
+      {
+        "model": "EX3220-T0",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1Jt4IxKMPtpue1xVU2hcbcoX5Lckuk1Wa/view?usp=sharing"
+      },
+      {
+        "model": "EX3320-T0",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1FhM4mtl04BDUpp8q9SWpc-9N9XjadMtr/view?usp=drive_link"
+      },
+      {
+        "model": "PX3321-T1",
+        "hardware_version": "",
+        "firmware": "",
+        "manual_url": "https://drive.google.com/file/d/1gqg9cX_xQARzonR_i4-Ba4vaUC3EK9CL/view?usp=drive_link"
+      }
+    ]
+  }
+}

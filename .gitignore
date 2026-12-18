@@ -1,0 +1,10 @@
+.venv/
+.env
+data/
+logs/
+screenshots/
+__pycache__/
+*.pyc
+.pytest_cache/
+STOP
+

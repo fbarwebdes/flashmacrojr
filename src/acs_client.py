@@ -35,6 +35,8 @@ class FlashmanACSClient:
         self.context = context
         self._page: Optional[Page] = None
         self._api_supported: Optional[bool] = None
+        self._cached_index_text: str = ""
+        self._cached_index_at: float = 0.0
 
     def find_cpe(
         self,
@@ -43,10 +45,24 @@ class FlashmanACSClient:
         mac: str = "",
         wan_ip: str = "",
         serial: str = "",
+        use_cache: bool = False,
     ) -> ACSCheckResult:
         """Query Flashman ACS by PPPoE user, MAC, serial, or WAN IP."""
         queries = [q for q in (pppoe_user, mac, serial, wan_ip) if q]
         if not queries:
+            return ACSCheckResult(found=False)
+
+        if use_cache and self.context is not None:
+            now = time.monotonic()
+            if not self._cached_index_text or (now - self._cached_index_at) > 300:
+                self._cached_index_text = self.fetch_device_index_text().lower()
+                self._cached_index_at = now
+            for q in queries:
+                if q.lower() in self._cached_index_text:
+                    # Confirm exact status via targeted search only when matched in cache
+                    return self.find_cpe(
+                        pppoe_user=pppoe_user, mac=mac, wan_ip=wan_ip, serial=serial, use_cache=False
+                    )
             return ACSCheckResult(found=False)
 
         # Try REST API first if credentials are present and API access is enabled

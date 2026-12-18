@@ -86,6 +86,8 @@ def cmd_start(cfg: AgentConfig, args: argparse.Namespace) -> int:
         cmd.append("--dry-run")
     if args.retry_offline:
         cmd.append("--retry-offline")
+    if getattr(args, "workers", None) is not None:
+        cmd.extend(["--workers", str(args.workers)])
 
     log_fh = (cfg.logs_dir / "daemon_stdout.log").open("a", encoding="utf-8")
     proc = subprocess.Popen(
@@ -166,15 +168,19 @@ def main() -> int:
     p_run.add_argument("--limit", type=int, default=None, help="Process at most N clients")
     p_run.add_argument("--client", type=str, default=None, help="Process a single client by exact name")
     p_run.add_argument("--retry-offline", action="store_true", help="Retry OFFLINE/TIMEOUT_ACS clients")
+    p_run.add_argument("--workers", type=int, default=None, help="Parallel CPE workers (default from MAX_WORKERS)")
 
     p_start = sub.add_parser("start", help="Start 24/7 background daemon")
     p_start.add_argument("--dry-run", action="store_true", help="Start in dry-run mode")
     p_start.add_argument("--retry-offline", action="store_true", help="Include retryable offline/timeout rows")
+    p_start.add_argument("--workers", type=int, default=None, help="Parallel CPE workers (default from MAX_WORKERS)")
 
     args = parser.parse_args()
     cfg = load_config()
     if args.command in {"run", "start"} and getattr(args, "dry_run", False):
         cfg = AgentConfig(**{**cfg.__dict__, "dry_run": True})
+    if args.command in {"run", "start"} and getattr(args, "workers", None) is not None:
+        cfg = AgentConfig(**{**cfg.__dict__, "max_workers": max(1, args.workers)})
 
     _setup_logging(cfg)
 

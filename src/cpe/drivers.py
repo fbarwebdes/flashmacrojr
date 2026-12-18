@@ -278,13 +278,12 @@ class IntelbrasW5Driver(BaseCPEDriver):
         if tr_tile.count() == 0:
             tr_tile = page.get_by_text("TR-069", exact=False).first
         if tr_tile.count() == 0:
-            shot = capture_screenshot(page, cfg, client_name, "rg1200_tile_miss")
+            # Firmware without TR069 tile under Configurações Avançadas does not support TR-069
             return CPEConfigResult(
                 success=False,
-                status_code="UNSUPPORTED_UI",
+                status_code="SEM_TR069",
                 model="Intelbras Action RG1200",
-                message="TR069 tile not found in Configurações Avançadas",
-                screenshot_path=shot,
+                message="TR069 tile absent in Configurações Avançadas (model/firmware lacks TR-069)",
             )
 
         tr_tile.click()
@@ -298,21 +297,39 @@ class IntelbrasW5Driver(BaseCPEDriver):
                 message="Dry-run: Action RG1200 TR069 modal located",
             )
 
-        # Toggle switches on RG1200 (Ativar TR069, Ativar notificação programada, solicitar conexão)
-        for lbl_pat in (
-            r"Ativar\s+TR-?069",
-            r"Ativar\s+notifica[çc][ãa]o\s+programada",
-            r"solicitar\s+conex[ãa]o",
-        ):
+        # Toggle switches on RG1200 (clicking the switch div/span/label next to each setting)
+        def _click_rg1200_switch(lbl_pat: str) -> None:
             _ensure_checkbox_by_label(page, [lbl_pat], True)
-            # Some Tenda/RG1200 switches are clickable div/span toggles next to the label
-            lbl = page.locator("label, span, div").filter(has_text=re.compile(lbl_pat, re.I)).first
-            if lbl.count() > 0:
-                row = lbl.locator("xpath=ancestor::*[self::tr or self::div][1]")
-                switch = row.locator("div[class*='switch' i], span[class*='switch' i], input[type='checkbox']").first
-                if switch.count() > 0 and "off" in (switch.get_attribute("class") or "").lower():
-                    switch.click()
-            page.wait_for_timeout(250)
+            clicked = page.evaluate(
+                """(pat) => {
+                    const rx = new RegExp(pat, 'i');
+                    const nodes = Array.from(document.querySelectorAll('label, span, div, td'));
+                    for (const el of nodes) {
+                        const txt = (el.innerText || '').trim();
+                        if (!txt || txt.length > 60 || !rx.test(txt)) continue;
+                        const row = el.closest('tr, .control-group, .form-group, div');
+                        if (!row) continue;
+                        const sw = row.querySelector("div[class*='switch'], span[class*='switch'], .toggle, .bootstrap-switch, input[type='checkbox']");
+                        if (sw) {
+                            const cls = (sw.className || '').toLowerCase();
+                            if (sw.type === 'checkbox' && sw.checked) return false;
+                            if (cls.includes('on') && !cls.includes('off')) return false;
+                            sw.click();
+                            return true;
+                        }
+                    }
+                    return false;
+                }""",
+                lbl_pat,
+            )
+            if clicked:
+                page.wait_for_timeout(450)
+
+        # Click Ativar TR069 if URL input is not yet visible
+        if page.locator("input[id*='url' i]:visible, input[name*='url' i]:visible").count() == 0:
+            _click_rg1200_switch(r"Ativar\s+TR-?069")
+        _click_rg1200_switch(r"Ativar\s+notifica[çc][ãa]o\s+programada")
+        _click_rg1200_switch(r"solicitar\s+conex[ãa]o")
 
         ok_url = _fill_by_label_or_selectors(
             page,

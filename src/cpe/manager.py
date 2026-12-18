@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import logging
+import socket
 import time
 from typing import List, Optional
 
+import socks
 from playwright.sync_api import BrowserContext, Page
 
 from ..config import AgentConfig
@@ -106,18 +108,34 @@ class CPEConfigurator:
             except Exception:
                 pass
 
+    def _tcp_socks_open(self, ip: str, port: int, timeout: float = 2.5) -> bool:
+        """Fast TCP reachability check over SOCKS5 before launching Playwright navigation."""
+        s = socks.socksocket(socket.AF_INET, socket.SOCK_STREAM)
+        s.set_proxy(socks.SOCKS5, self.cfg.socks_host, self.cfg.socks_port)
+        s.settimeout(timeout)
+        try:
+            s.connect((ip, port))
+            return True
+        except OSError:
+            return False
+        finally:
+            try:
+                s.close()
+            except Exception:
+                pass
+
     def _probe_cpe(self, page: Page, ip: str) -> Optional[CPEFingerprint]:
-        """Try only the configured management ports (1717, 80) sequentially with polite delay."""
-        for idx, port in enumerate(self.cfg.cpe_ports):
-            if idx > 0:
-                time.sleep(1.5)
+        """Try only the configured management ports (1717, 80, 8080) with fast TCP pre-check."""
+        for port in self.cfg.cpe_ports:
+            if not self._tcp_socks_open(ip, port, timeout=2.5):
+                continue
             scheme = "https" if port in (443, 8443) else "http"
             base_url = f"{scheme}://{ip}:{port}" if port != 80 else f"{scheme}://{ip}"
             try:
                 resp = page.goto(base_url, wait_until="domcontentloaded", timeout=10000)
                 if resp is None:
                     continue
-                page.wait_for_timeout(800)
+                page.wait_for_timeout(700)
                 title = page.title() or ""
                 snippet = (page.content() or "")[:4000]
                 return CPEFingerprint(

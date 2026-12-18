@@ -77,8 +77,9 @@ class AgentConfig:
     cpe_ports: List[int] = field(default_factory=lambda: [1717, 80])
     acs_wait_timeout_sec: int = 180
     acs_poll_interval_sec: int = 25
-    inter_cpe_jitter_min_sec: int = 5
-    inter_cpe_jitter_max_sec: int = 12
+    inter_cpe_jitter_min_sec: int = 1
+    inter_cpe_jitter_max_sec: int = 3
+    max_workers: int = 4
     verify_immediately: bool = False
     auto_unlock_ont_dom: bool = True
     dry_run: bool = False
@@ -131,8 +132,9 @@ def load_config(env_path: Optional[Path] = None) -> AgentConfig:
         cpe_ports=_parse_ports(os.getenv("CPE_PORTS", "1717,80")),
         acs_wait_timeout_sec=int(os.getenv("ACS_WAIT_TIMEOUT_SEC", "180")),
         acs_poll_interval_sec=int(os.getenv("ACS_POLL_INTERVAL_SEC", "25")),
-        inter_cpe_jitter_min_sec=int(os.getenv("INTER_CPE_JITTER_MIN_SEC", "5")),
-        inter_cpe_jitter_max_sec=int(os.getenv("INTER_CPE_JITTER_MAX_SEC", "12")),
+        inter_cpe_jitter_min_sec=int(os.getenv("INTER_CPE_JITTER_MIN_SEC", "1")),
+        inter_cpe_jitter_max_sec=int(os.getenv("INTER_CPE_JITTER_MAX_SEC", "3")),
+        max_workers=max(1, int(os.getenv("MAX_WORKERS", "4"))),
         verify_immediately=_parse_bool(os.getenv("VERIFY_IMMEDIATELY"), False),
         auto_unlock_ont_dom=_parse_bool(os.getenv("AUTO_UNLOCK_ONT_DOM"), True),
         dry_run=_parse_bool(os.getenv("DRY_RUN"), False),

@@ -54,6 +54,7 @@ class StateDB:
 
     def _init_schema(self) -> None:
         with self._connect() as conn:
+            conn.execute("PRAGMA journal_mode=WAL;")
             conn.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS clients (
@@ -182,6 +183,13 @@ class StateDB:
                 tuple(statuses),
             ).fetchone()
         return self._row_to_task(row) if row else None
+
+    def reset_stale_queued(self) -> int:
+        with self._connect() as conn:
+            cur = conn.execute(
+                "UPDATE clients SET agent_status = 'PENDING' WHERE agent_status = 'QUEUED_CPE'"
+            )
+            return cur.rowcount
 
     def list_by_status(self, statuses: List[str]) -> List[ClientTask]:
         placeholders = ",".join("?" for _ in statuses)

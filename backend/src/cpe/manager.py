@@ -85,8 +85,11 @@ class CPEConfigurator:
                     screenshot_path=shot,
                 )
 
-            # Re-check model on authenticated home page
-            home_text = page.locator("body").inner_text() or ""
+            # Re-check model on authenticated home page (safe on <frameset> UIs without <body>)
+            try:
+                home_text = page.evaluate("() => (document.body ? document.body.innerText : '') || ''") or ""
+            except Exception:
+                home_text = ""
             unsupported_after = detect_unsupported_model(home_text)
             if unsupported_after:
                 return CPEConfigResult(
@@ -97,7 +100,7 @@ class CPEConfigurator:
                 )
 
             result = driver.configure_tr069(page, fp, self.cfg, client_name)
-            if not result.success and driver is not self.fallback:
+            if not result.success and result.status_code != "SEM_TR069" and driver is not self.fallback:
                 # Retry once with adaptive engine if rigid driver selectors missed a firmware variant
                 logger.info("Primary driver missed UI element; delegating to adaptive fallback")
                 result = self.fallback.configure_tr069(page, fp, self.cfg, client_name)
@@ -125,39 +128,40 @@ class CPEConfigurator:
                 pass
 
     def _probe_cpe(self, page: Page, ip: str) -> Optional[CPEFingerprint]:
-        """Try only the configured management ports (1717, 80, 8080) with fast TCP pre-check."""
+        """Try only the configured management ports with fast TCP pre-check + HTTPS fallback."""
         for port in self.cfg.cpe_ports:
             if not self._tcp_socks_open(ip, port, timeout=2.5):
                 continue
-            scheme = "https" if port in (443, 8443) else "http"
-            base_url = f"{scheme}://{ip}:{port}" if port != 80 else f"{scheme}://{ip}"
-            try:
-                resp = page.goto(base_url, wait_until="domcontentloaded", timeout=10000)
-                if resp is None:
-                    continue
-                # Wait for JS-rendered login UIs (TP-Link, Mercusys, Intelbras SPAs)
+            schemes = ("https", "http") if port in (443, 8443) else ("http", "https")
+            for scheme in schemes:
+                base_url = f"{scheme}://{ip}:{port}" if port != 80 else f"{scheme}://{ip}"
                 try:
-                    page.locator(
-                        "input[type='password']:visible, #tr069-managed-btn-dismiss:visible, "
-                        "#pc-login-password:visible, #login-password:visible, a:has-text('ENTRAR'):visible"
-                    ).first.wait_for(state="visible", timeout=4500)
-                except Exception:
-                    page.wait_for_timeout(1000)
-                title = page.title() or ""
-                body_txt = ""
-                try:
-                    body_txt = (page.locator("body").inner_text() or "")[:1500]
-                except Exception:
-                    pass
-                snippet = (body_txt + "\n" + (page.content() or ""))[:4500]
-                return CPEFingerprint(
-                    ip=ip,
-                    port=port,
-                    base_url=base_url,
-                    title=title,
-                    html_snippet=snippet,
-                )
-            except Exception as exc:
-                logger.debug("Probe %s failed: %s", base_url, exc)
+                    resp = page.goto(base_url, wait_until="domcontentloaded", timeout=15000)
+                    if resp is None:
+                        continue
+                    # Wait for JS-rendered login UIs (TP-Link, Mercusys, Intelbras SPAs)
+                    try:
+                        page.locator(
+                            "input[type='password']:visible, #tr069-managed-btn-dismiss:visible, "
+                            "#pc-login-password:visible, #login-password:visible, a:has-text('ENTRAR'):visible"
+                        ).first.wait_for(state="visible", timeout=4500)
+                    except Exception:
+                        page.wait_for_timeout(1000)
+                    title = page.title() or ""
+                    body_txt = ""
+                    try:
+                        body_txt = (page.locator("body").inner_text() or "")[:1500]
+                    except Exception:
+                        pass
+                    snippet = (body_txt + "\n" + (page.content() or ""))[:4500]
+                    return CPEFingerprint(
+                        ip=ip,
+                        port=port,
+                        base_url=base_url,
+                        title=title,
+                        html_snippet=snippet,
+                    )
+                except Exception as exc:
+                    logger.debug("Probe %s failed: %s", base_url, exc)
         return None
 

@@ -48,12 +48,12 @@ export interface StatusPresentation {
 
 export const STATUS_META: Record<AgentStatus, StatusPresentation> = {
   OK: {
-    label: 'Concluído',
+    label: 'Ativo no ACS',
     tone: 'success',
-    shortDescription: 'Roteador configurado e confirmado online no Flashman',
+    shortDescription: 'Roteador configurado e confirmado online no Flashman ACS',
   },
   JA_NO_ACS: {
-    label: 'Já configurado',
+    label: 'Ativo no ACS (prévio)',
     tone: 'success',
     shortDescription: 'O cliente já estava online e configurado no Flashman',
   },
@@ -63,9 +63,9 @@ export const STATUS_META: Record<AgentStatus, StatusPresentation> = {
     shortDescription: 'Verificado em modo teste sem alterar o roteador',
   },
   AGUARDANDO_ACS: {
-    label: 'Aguardando confirmação',
+    label: 'Salvo · Aguardando ACS',
     tone: 'warning',
-    shortDescription: 'Configuração salva; aguardando confirmação no Flashman',
+    shortDescription: 'Configuração TR-069 salva; aguardando confirmação no Flashman',
   },
   PENDING: {
     label: 'Na fila',
@@ -73,27 +73,27 @@ export const STATUS_META: Record<AgentStatus, StatusPresentation> = {
     shortDescription: 'Aguardando a vez para ser processado',
   },
   OFFLINE: {
-    label: 'Sem conexão',
+    label: 'Não Ativo · Offline',
     tone: 'warning',
-    shortDescription: 'Cliente sem conexão ativa no momento da consulta',
+    shortDescription: 'Cliente sem conexão ativa no Radius no momento da consulta',
   },
   TIMEOUT_ACS: {
-    label: 'Aguardando resposta',
+    label: 'Salvo · Aguardando ACS',
     tone: 'warning',
     shortDescription: 'Configurado, mas ainda não apareceu no Flashman',
   },
   UNREACHABLE: {
-    label: 'Sem acesso remoto',
+    label: 'Não Ativo · Sem porta WAN',
     tone: 'danger',
-    shortDescription: 'O roteador não respondeu nas portas configuradas',
+    shortDescription: 'O roteador não respondeu nas portas remotas configuradas',
   },
   AUTH_FAILED: {
-    label: 'Senha recusada',
+    label: 'Não Ativo · Senha recusada',
     tone: 'danger',
     shortDescription: 'As senhas cadastradas no SGP não abriram o roteador',
   },
   SEM_SENHA_SGP: {
-    label: 'Sem senha no SGP',
+    label: 'Não Ativo · Sem senha SGP',
     tone: 'danger',
     shortDescription: 'Nenhuma senha do roteador encontrada no cadastro do SGP',
   },
@@ -590,7 +590,7 @@ export function exportReportCsv(clients: ClientTask[]): string {
 
 export function generateEnvFile(cfg: AgentConfigState): string {
   return [
-    '# FlashMacro Jr — Configuração gerada pelo painel operacional',
+    '# TR.Up — Configuração gerada pelo painel operacional',
     '# Preencha as senhas localmente antes de executar agent.py',
     '',
     '# SSH Jump Host & Túnel SOCKS5',

@@ -331,16 +331,20 @@ class SpeedBahiaAgent:
             self.db.log_event(name, "CONTRATO_INATIVO", "Inactive/cancelled in SGP")
             return None
 
-        # Fast cached ACS pre-check (0.0001s when cached!)
+        # Fast cached ACS pre-check (0.0001s when cached; never crash daemon on transient ACS timeout)
         if sgp_info.pppoe_user or sgp_info.cpe_mac or sgp_info.cpe_ip:
-            pre = acs.find_cpe(
-                pppoe_user=sgp_info.pppoe_user,
-                mac=sgp_info.cpe_mac,
-                wan_ip=sgp_info.cpe_ip,
-                serial=sgp_info.serial_number,
-                use_cache=True,
-            )
-            if pre.found and pre.online and pre.tr069:
+            try:
+                pre = acs.find_cpe(
+                    pppoe_user=sgp_info.pppoe_user,
+                    mac=sgp_info.cpe_mac,
+                    wan_ip=sgp_info.cpe_ip,
+                    serial=sgp_info.serial_number,
+                    use_cache=True,
+                )
+            except Exception as exc:
+                logger.warning("ACS pre-check skipped for %s (transient ACS error): %s", name, exc)
+                pre = None
+            if pre and pre.found and pre.online and pre.tr069:
                 logger.info("Client %s already Online+TR069 in Flashman ACS; skipping.", name)
                 self.db.update_task(
                     name,
@@ -472,7 +476,11 @@ class SpeedBahiaAgent:
             return 0
 
         logger.info("Pass 2: Checking %d configured CPE(s) in Flashman ACS...", len(pending_acs))
-        index_text = acs.fetch_device_index_text().lower()
+        try:
+            index_text = acs.fetch_device_index_text().lower()
+        except Exception as exc:
+            logger.warning("Pass 2 ACS index fetch failed transiently; will retry next cycle: %s", exc)
+            return 0
         index_lines = [ln for ln in index_text.splitlines() if ln.strip()]
         promoted = 0
         for item in pending_acs:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 from dataclasses import dataclass
 from typing import Optional
@@ -13,6 +14,18 @@ from playwright.sync_api import BrowserContext, Page
 from .config import AgentConfig
 
 logger = logging.getLogger(__name__)
+
+_IPV4_EXACT_RE = re.compile(r"^(?:\d{1,3}\.){3}\d{1,3}$")
+
+
+def query_matches_text(query: str, text: str) -> bool:
+    """Exact token boundary match so '100.64.1.3' NEVER false-matches '100.64.1.30'."""
+    q = (query or "").strip()
+    if not q or not text:
+        return False
+    if _IPV4_EXACT_RE.match(q):
+        return bool(re.search(rf"(?<!\d){re.escape(q)}(?!\d)", text))
+    return bool(re.search(rf"(?<![a-z0-9_:\-]){re.escape(q)}(?![a-z0-9_:\-])", text, re.IGNORECASE))
 
 
 @dataclass
@@ -58,7 +71,7 @@ class FlashmanACSClient:
                 self._cached_index_text = self.fetch_device_index_text().lower()
                 self._cached_index_at = now
             for q in queries:
-                if q.lower() in self._cached_index_text:
+                if query_matches_text(q, self._cached_index_text):
                     # Confirm exact status via targeted search only when matched in cache
                     return self.find_cpe(
                         pppoe_user=pppoe_user, mac=mac, wan_ip=wan_ip, serial=serial, use_cache=False
@@ -152,11 +165,15 @@ class FlashmanACSClient:
         assert self.context is not None
         if self._page is None or self._page.is_closed():
             self._page = self.context.new_page()
-            self._page.set_default_timeout(20000)
+            self._page.set_default_timeout(35000)
 
         page = self._page
         if "/devicelist" not in page.url:
-            page.goto(f"{self.cfg.acs_url}/devicelist", wait_until="domcontentloaded")
+            try:
+                page.goto(f"{self.cfg.acs_url}/devicelist", wait_until="domcontentloaded", timeout=45000)
+            except Exception:
+                page.wait_for_timeout(1500)
+                page.goto(f"{self.cfg.acs_url}/devicelist", wait_until="domcontentloaded", timeout=45000)
             page.wait_for_timeout(1200)
 
         if "/login" in page.url or (
@@ -203,7 +220,7 @@ class FlashmanACSClient:
             rows = page.locator("#devices-table-content tr, table tbody tr")
             for i in range(rows.count()):
                 txt = rows.nth(i).inner_text() or ""
-                if q.lower() in txt.lower():
+                if query_matches_text(q, txt):
                     lower = txt.lower()
                     return ACSCheckResult(
                         found=True,
@@ -247,14 +264,26 @@ class FlashmanACSClient:
 
         chunks: list[str] = []
         seen_pages: set[int] = set()
+        prev_first_row = ""
         for pnum in range(1, 80):
             seen_pages.add(pnum)
-            rows = page.locator("#devices-table-content tr")
-            row_texts = []
-            for i in range(rows.count()):
-                txt = rows.nth(i).inner_text() or ""
-                if "online" in txt.lower() or "offline" in txt.lower() or "tr-069" in txt.lower():
-                    row_texts.append(" ".join(txt.split()))
+            row_texts: list[str] = []
+            for _ in range(16):
+                row_texts = page.evaluate(
+                    """() => {
+                        const out = [];
+                        for (const tr of document.querySelectorAll('#devices-table-content tr')) {
+                            const txt = (tr.innerText || '').trim().replace(/\\s+/g, ' ');
+                            if (/online|offline|inst[áa]vel|tr-069/i.test(txt)) out.push(txt);
+                        }
+                        return out;
+                    }"""
+                )
+                first_sig = row_texts[0] if row_texts else ""
+                if first_sig and first_sig != prev_first_row:
+                    prev_first_row = first_sig
+                    break
+                page.wait_for_timeout(450)
             if row_texts:
                 chunks.append("\n".join(row_texts))
 
@@ -266,7 +295,7 @@ class FlashmanACSClient:
                 next_btn = page.locator(f"ul.pagination li a:text-is('{next_num}')").first
             if next_btn.count() > 0 and next_btn.is_visible():
                 next_btn.click()
-                page.wait_for_timeout(1100)
+                page.wait_for_timeout(700)
             else:
                 break
         return "\n".join(chunks)

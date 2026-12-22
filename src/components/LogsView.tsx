@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowDown,
   Check,
+  CheckCircle2,
   ChevronDown,
+  Clock,
   Copy,
   FileText,
   Pause,
@@ -10,19 +12,24 @@ import {
   RefreshCw,
   Search,
   Terminal,
+  XCircle,
 } from 'lucide-react';
 import { bridgeFetchLogs } from '../services/bridgeClient';
 import type {
   AcsLiveStats,
   AgentLogEntry,
   DaemonState,
+  ForceState,
 } from '../types/flashmacro';
 import { FieldHelp } from './FieldHelp';
+import { InstantTooltip } from './InstantTooltip';
 
 interface LogsViewProps {
   bridgeUrl: string;
   bridgeConnected: boolean;
   daemon: DaemonState;
+  force: ForceState;
+  initialSource?: 'agent' | 'force';
   acsStats: AcsLiveStats | null;
   macroConfirmedCount: number;
   macroAwaitingCount: number;
@@ -81,18 +88,58 @@ const CATEGORY_STYLE: Record<
   },
 };
 
+type AcsPillFilter = 'ALL' | 'ATIVO' | 'AGUARDANDO' | 'INATIVO';
+
+const ACS_PILL_META: Record<
+  NonNullable<AgentLogEntry['acsStatusPill']>,
+  { label: string; className: string }
+> = {
+  ATIVO: {
+    label: 'Ativo no ACS',
+    className:
+      'bg-emerald-100 text-emerald-900 border-emerald-300 dark:bg-emerald-950/80 dark:text-emerald-300 dark:border-emerald-700',
+  },
+  AGUARDANDO: {
+    label: 'Aguardando ACS',
+    className:
+      'bg-amber-100 text-amber-900 border-amber-300 dark:bg-amber-950/80 dark:text-amber-300 dark:border-amber-700',
+  },
+  INATIVO: {
+    label: 'Não Ativo no ACS',
+    className:
+      'bg-rose-100 text-rose-900 border-rose-300 dark:bg-rose-950/80 dark:text-rose-300 dark:border-rose-700',
+  },
+  INFO: {
+    label: 'Info',
+    className:
+      'bg-stone-100 text-stone-700 border-stone-200 dark:bg-[#232926] dark:text-[#B7BEB9] dark:border-[#343C38]',
+  },
+};
+
+function inferAcsPill(entry: AgentLogEntry): NonNullable<AgentLogEntry['acsStatusPill']> {
+  if (entry.acsStatusPill) return entry.acsStatusPill;
+  if (entry.category === 'OK') return 'ATIVO';
+  if (entry.category === 'SAVED') return 'AGUARDANDO';
+  if (entry.category === 'ERROR' || entry.category === 'WARN') return 'INATIVO';
+  return 'INFO';
+}
+
 export function LogsView({
   bridgeUrl,
   bridgeConnected,
   daemon,
+  force,
+  initialSource = 'agent',
   acsStats,
   macroConfirmedCount,
   macroAwaitingCount,
   acsSyncing,
   onRefreshAcsSync,
 }: LogsViewProps) {
+  const [logSource, setLogSource] = useState<'agent' | 'force'>(initialSource);
   const [viewMode, setViewMode] = useState<'simple' | 'detailed'>('simple');
   const [levelFilter, setLevelFilter] = useState<'ALL' | 'INFO' | 'WARNING' | 'ERROR'>('ALL');
+  const [acsPillFilter, setAcsPillFilter] = useState<AcsPillFilter>('ALL');
   const [lineLimit, setLineLimit] = useState<number>(250);
   const [searchQuery, setSearchQuery] = useState('');
   const [autoRefresh, setAutoRefresh] = useState(true);
@@ -104,6 +151,10 @@ export function LogsView({
   const [copied, setCopied] = useState(false);
   const [showFiltersDropdown, setShowFiltersDropdown] = useState(true);
 
+  useEffect(() => {
+    setLogSource(initialSource);
+  }, [initialSource]);
+
   const containerRef = useRef<HTMLDivElement>(null);
 
   const loadLogs = useCallback(async () => {
@@ -114,17 +165,18 @@ export function LogsView({
         lines: lineLimit,
         level: levelFilter,
         q: searchQuery,
+        source: logSource,
       });
       setEntries(payload.entries);
       setTotalLines(payload.totalLines);
       setLogPath(payload.logPath);
       setErrorMsg(null);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Falha ao ler agent.log');
+      setErrorMsg(err instanceof Error ? err.message : `Falha ao ler ${logSource}.log`);
     } finally {
       setLoading(false);
     }
-  }, [bridgeConnected, bridgeUrl, levelFilter, lineLimit, searchQuery]);
+  }, [bridgeConnected, bridgeUrl, levelFilter, lineLimit, logSource, searchQuery]);
 
   useEffect(() => {
     void loadLogs();
@@ -155,25 +207,46 @@ export function LogsView({
     }
   };
 
+  const pillCounts = entries.reduce(
+    (acc, e) => {
+      const p = inferAcsPill(e);
+      acc[p] = (acc[p] ?? 0) + 1;
+      return acc;
+    },
+    { ATIVO: 0, AGUARDANDO: 0, INATIVO: 0, INFO: 0 } as Record<
+      NonNullable<AgentLogEntry['acsStatusPill']>,
+      number
+    >,
+  );
+
+  const filteredByPill =
+    acsPillFilter === 'ALL'
+      ? entries
+      : entries.filter((e) => inferAcsPill(e) === acsPillFilter);
+
   const displayedEntries =
     viewMode === 'simple'
-      ? [...entries].filter((e) => e.source !== 'traceback').reverse()
-      : entries;
+      ? [...filteredByPill].filter((e) => e.source !== 'traceback').reverse()
+      : filteredByPill;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 min-w-0">
       {/* Live ACS + Macro Strip inside Logs Tab */}
       <section className="bg-[#FCFBF8] dark:bg-[#1B1F1D] border border-[#DDD6C7] dark:border-[#2C3330] rounded-xl p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
           <div className="flex items-center gap-2">
             <span
               className={`h-2 w-2 rounded-full ${
-                daemon.running ? 'bg-emerald-500 animate-pulse' : 'bg-stone-400'
+                daemon.running || force.running ? 'bg-emerald-500 animate-pulse' : 'bg-stone-400'
               }`}
               aria-hidden="true"
             />
             <span className="font-semibold text-[#141716] dark:text-[#F5F2EB]">
-              {daemon.running ? `Agente ativo (PID ${daemon.pid ?? '—'})` : 'Agente parado'}
+              {force.running
+                ? `FORCE ativo (PID ${force.pid ?? '—'} · ${force.mode})`
+                : daemon.running
+                  ? `Agente ativo (PID ${daemon.pid ?? '—'})`
+                  : 'Agentes parados'}
             </span>
           </div>
           <div className="text-[#57534E] dark:text-[#9CA39E] tabular-nums">
@@ -216,13 +289,60 @@ export function LogsView({
 
       {/* Main Log Viewer Card */}
       <section className="bg-[#FCFBF8] dark:bg-[#1B1F1D] border border-[#DDD6C7] dark:border-[#2C3330] rounded-xl overflow-hidden">
-        <div className="px-5 py-4 border-b border-[#DDD6C7] dark:border-[#2C3330] flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-          <div className="space-y-0.5">
-            <div className="flex items-center gap-2">
-              <Terminal className="h-4 w-4 text-[#1B4332] dark:text-[#52B788]" aria-hidden="true" />
+        <div className="px-4 sm:px-5 py-4 border-b border-[#DDD6C7] dark:border-[#2C3330] flex flex-col gap-3 min-w-0">
+          <div className="space-y-1 min-w-0">
+            <div className="flex items-center gap-2 flex-wrap min-w-0">
+              <Terminal className="h-4 w-4 text-[#1B4332] dark:text-[#52B788] shrink-0" aria-hidden="true" />
               <h2 className="text-base font-bold text-[#141716] dark:text-[#F5F2EB]">
-                Logs ao Vivo (agent.log)
+                Logs ao Vivo ({logSource === 'force' ? 'force.log' : 'agent.log'})
               </h2>
+              <div
+                className="inline-flex rounded-lg border border-[#D4CEC2] dark:border-[#343C38] bg-[#F5F2EB] dark:bg-[#141716] p-0.5"
+                role="group"
+                aria-label="Selecionar arquivo de log"
+              >
+                <InstantTooltip
+                  title="agent.log · Automação Principal"
+                  description="Exibe a fila contínua 24/7 (agent.py) que monitora clientes offline e recheca o Flashman ACS em ritmo leve."
+                  position="bottom"
+                  align="left"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setLogSource('agent')}
+                    className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors cursor-pointer ${
+                      logSource === 'agent'
+                        ? 'bg-[#1B4332] text-[#F5F2EB]'
+                        : 'text-[#57534E] dark:text-[#9CA39E] hover:text-[#141716] dark:hover:text-[#F2EFE9]'
+                    }`}
+                  >
+                    agent.log
+                  </button>
+                </InstantTooltip>
+                <InstantTooltip
+                  title="force.log · Agente FORCE / Multi-Estratégia"
+                  description="Exibe a varredura profunda (force.py) com auditoria real do ACS, 20 portas, :7547 e todos os 6 drivers."
+                  position="bottom"
+                  align="left"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setLogSource('force')}
+                    className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors cursor-pointer ${
+                      logSource === 'force'
+                        ? 'bg-amber-600 text-white'
+                        : 'text-[#57534E] dark:text-[#9CA39E] hover:text-[#141716] dark:hover:text-[#F2EFE9]'
+                    }`}
+                  >
+                    force.log
+                  </button>
+                </InstantTooltip>
+              </div>
+              <FieldHelp
+                fieldLabel="Legenda das cores dos logs"
+                title="O que significa cada cor nas tags do log"
+                whatToAsk="Verde (TR-069 Salvo / Confirmado ACS): sucesso real no roteador ou confirmação no Flashman. Azul claro (Consulta SGP): leitura de IP/senha no ERP. Índigo (Varredura ACS): auditoria das páginas do Flashman. Cinza (Driver CPE): modelo detectado. Âmbar (Aviso): porta fechada, offline ou modelo sem TR-069. Vermelho (Erro): falha técnica ou senha recusada."
+              />
               <FieldHelp
                 fieldLabel="Logs ao Vivo (agent.log)"
                 title="Como usar os Logs ao Vivo"
@@ -230,9 +350,60 @@ export function LogsView({
                 example="Filtre por 'SAVED TR-069' ou 'W1' para inspecionar um worker específico."
               />
             </div>
-            <p className="text-xs text-[#6B665D] dark:text-[#8C948F] font-mono truncate">
-              {logPath || 'backend/logs/agent.log'} · {totalLines} linhas totais
+            <p className="text-xs text-[#6B665D] dark:text-[#8C948F] font-mono break-all">
+              {logPath || `backend/logs/${logSource}.log`} · {totalLines} linhas totais
             </p>
+          </div>
+
+          {/* Quick Real-ACS Status Filter Pills */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setAcsPillFilter('ALL')}
+              className={`px-2.5 py-1 text-xs font-semibold rounded-full border transition-colors cursor-pointer tabular-nums ${
+                acsPillFilter === 'ALL'
+                  ? 'bg-[#141716] text-[#F5F2EB] border-[#141716] dark:bg-[#F5F2EB] dark:text-[#141716]'
+                  : 'bg-[#F5F2EB] dark:bg-[#141716] text-[#57534E] dark:text-[#9CA39E] border-[#DDD6C7] dark:border-[#343C38]'
+              }`}
+            >
+              Todos ({entries.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setAcsPillFilter('ATIVO')}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-full border transition-colors cursor-pointer tabular-nums ${
+                acsPillFilter === 'ATIVO'
+                  ? 'bg-emerald-600 text-white border-emerald-600'
+                  : 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+              }`}
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+              Ativo no ACS ({pillCounts.ATIVO})
+            </button>
+            <button
+              type="button"
+              onClick={() => setAcsPillFilter('AGUARDANDO')}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-full border transition-colors cursor-pointer tabular-nums ${
+                acsPillFilter === 'AGUARDANDO'
+                  ? 'bg-amber-600 text-white border-amber-600'
+                  : 'bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800'
+              }`}
+            >
+              <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+              Aguardando ACS ({pillCounts.AGUARDANDO})
+            </button>
+            <button
+              type="button"
+              onClick={() => setAcsPillFilter('INATIVO')}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-full border transition-colors cursor-pointer tabular-nums ${
+                acsPillFilter === 'INATIVO'
+                  ? 'bg-rose-600 text-white border-rose-600'
+                  : 'bg-rose-50 dark:bg-rose-950/50 text-rose-800 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+              }`}
+            >
+              <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
+              Não Ativo no ACS ({pillCounts.INATIVO})
+            </button>
           </div>
 
           {/* Mode Toggle + Quick Actions */}
@@ -264,7 +435,7 @@ export function LogsView({
                 }`}
               >
                 <Terminal className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Detalhado (agent.log)</span>
+                <span>Detalhado ({logSource}.log)</span>
               </button>
             </div>
 
@@ -402,27 +573,45 @@ export function LogsView({
             ) : (
               displayedEntries.map((entry) => {
                 const style = CATEGORY_STYLE[entry.category] ?? CATEGORY_STYLE.INFO;
+                const pillKey = inferAcsPill(entry);
+                const pill = ACS_PILL_META[pillKey];
+                const PillIcon =
+                  pillKey === 'ATIVO'
+                    ? CheckCircle2
+                    : pillKey === 'AGUARDANDO'
+                      ? Clock
+                      : pillKey === 'INATIVO'
+                        ? XCircle
+                        : null;
                 return (
                   <div
                     key={`${entry.lineNumber}-${entry.timestamp}`}
-                    className="px-5 py-3 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 hover:bg-[#F5F2EB]/70 dark:hover:bg-[#232926]/50 transition-colors"
+                    className="px-4 sm:px-5 py-3 flex flex-col gap-1.5 hover:bg-[#F5F2EB]/70 dark:hover:bg-[#232926]/50 transition-colors min-w-0"
                   >
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className="font-mono text-[11px] text-[#8C867C] tabular-nums w-16">
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                      <span className="font-mono text-xs text-[#6B665D] dark:text-[#8C948F] tabular-nums shrink-0">
                         {entry.timestamp ? entry.timestamp.slice(11, 19) : `#${entry.lineNumber}`}
                       </span>
                       <span
-                        className={`inline-flex items-center px-2 py-0.5 text-[11px] font-medium rounded-full border ${style.badge}`}
+                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 text-xs font-semibold rounded-full border whitespace-nowrap shrink-0 ${pill.className}`}
                       >
-                        {style.label}
+                        {PillIcon && <PillIcon className="h-3 w-3 shrink-0" aria-hidden="true" />}
+                        {pill.label}
                       </span>
+                      {pillKey === 'INFO' && (
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 text-xs font-medium rounded-full border whitespace-nowrap shrink-0 ${style.badge}`}
+                        >
+                          {style.label}
+                        </span>
+                      )}
                       {entry.worker && (
-                        <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-[#ECE7DC] dark:bg-[#232926] text-[#141716] dark:text-[#D4CEC2]">
+                        <span className="font-mono text-xs px-1.5 py-0.5 rounded bg-[#ECE7DC] dark:bg-[#232926] text-[#141716] dark:text-[#D4CEC2] shrink-0">
                           {entry.worker}
                         </span>
                       )}
                     </div>
-                    <p className="text-[13px] text-[#141716] dark:text-[#F2EFE9] break-words">
+                    <p className="text-sm text-[#141716] dark:text-[#F2EFE9] leading-snug break-words min-w-0">
                       {entry.summary}
                     </p>
                   </div>
@@ -441,20 +630,27 @@ export function LogsView({
               </div>
             ) : (
               displayedEntries.map((entry) => {
+                const pillKey = inferAcsPill(entry);
+                const pill = ACS_PILL_META[pillKey];
                 const colorClass =
-                  entry.level === 'ERROR' || entry.level === 'CRITICAL'
-                    ? 'text-rose-400'
-                    : entry.level === 'WARNING'
+                  pillKey === 'ATIVO'
+                    ? 'text-emerald-400'
+                    : pillKey === 'AGUARDANDO'
                       ? 'text-amber-300'
-                      : entry.category === 'SAVED' || entry.category === 'OK'
-                        ? 'text-emerald-400'
+                      : pillKey === 'INATIVO'
+                        ? 'text-rose-400'
                         : 'text-[#DCE1DD]';
                 return (
-                  <div key={entry.lineNumber} className="flex gap-3 hover:bg-white/5 px-1 rounded">
-                    <span className="text-[#5C6660] select-none tabular-nums text-right w-11 shrink-0">
+                  <div key={entry.lineNumber} className="flex flex-wrap sm:flex-nowrap items-start gap-2 hover:bg-white/5 px-1.5 py-0.5 rounded">
+                    <span className="text-[#6E7872] select-none tabular-nums text-right w-10 shrink-0">
                       {entry.lineNumber}
                     </span>
-                    <span className={`whitespace-pre-wrap break-all ${colorClass}`}>
+                    <span
+                      className={`inline-flex items-center px-2 py-0.5 text-[11px] font-sans font-semibold rounded-full border whitespace-nowrap shrink-0 ${pill.className}`}
+                    >
+                      {pill.label}
+                    </span>
+                    <span className={`whitespace-pre-wrap break-words min-w-0 flex-1 ${colorClass}`}>
                       {entry.raw}
                     </span>
                   </div>

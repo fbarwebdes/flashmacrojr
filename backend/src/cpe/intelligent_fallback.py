@@ -135,7 +135,7 @@ class IntelligentFallbackDriver(BaseCPEDriver):
         )
 
     def _is_tr069_form_visible(self, page: Page) -> bool:
-        txt = (page.locator("body").inner_text() or "").lower()
+        txt = (page.evaluate("() => (document.body ? document.body.innerText : '') || ''") or "").lower()
         return any(
             marker in txt
             for marker in ("acs url", "url acs", "url do acs", "periodic inform", "notificação programada", "cwmp")

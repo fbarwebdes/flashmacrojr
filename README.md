@@ -1,17 +1,20 @@
-# FlashMacroJr — Automação TR-069 + Painel Web
+# TR.Up — subida massiva de CPEs via TR-069
 
-Plataforma unificada do **FlashMacroJr** para provisionamento autônomo TR-069 em base mista de CPEs para o Flashman ACS, com painel web local/nuvem (Vite + React + Tailwind) preparado para **Cloudflare Pages** e **Supabase** (Auth + Postgres).
+Sistema de automação para subida massiva de roteadores e ONTs via TR-069 para o Flashman ACS, criado e operado por **Fabricio Puga**.
+
+O **TR.Up** (pronúncia: *"tê-erre-ãpe"*) combina um motor Python autônomo (túnel SSH SOCKS5, SGP, drivers multi-fabricante Playwright e reconciliação real no ACS) com um painel web desenhado para **clareza em 10 segundos**: quantos CPEs já subiram, quantos faltam, o que está travando e qual é o próximo passo.
 
 ## Estrutura do Projeto
 
-- `src/`, `index.html`, `package.json` — Frontend React/Vite (pronto para deploy estático no Cloudflare Pages com `npm run build` → `dist/`).
-- `public/_redirects` — Regra SPA para Cloudflare Pages (`/* /index.html 200`).
-- `backend/` — Motor autônomo em Python (`agent.py`, drivers Playwright, túnel SSH SOCKS5, SGP, Flashman ACS) + servidor local `api_bridge.py` (`http://127.0.0.1:8787`).
-- `supabase/schema.sql` — Schema Postgres + políticas RLS para operar com **Supabase Auth** e banco em nuvem.
+- `src/`, `index.html`, `package.json` — Interface web **TR.Up** em React + Vite + Tailwind (tema claro de alto contraste, responsivo para notebook e celular).
+- `public/_redirects` — Regra SPA para deploy estático no Cloudflare Pages (`/* /index.html 200`).
+- `backend/` — Motor Python em produção (`agent.py`, `force.py`, drivers em `src/cpe/`, SGP, Flashman ACS) + servidor local `api_bridge.py` (`http://127.0.0.1:8787`).
+- `supabase/schema.sql` — Schema Postgres + RLS opcional para autenticação e sincronização em nuvem.
+- `REBRANDING.md` — Registro completo do rebranding de FlashMacroJr para **TR.Up** (o que foi renomeado, o que foi mantido internamente por segurança e como operar).
 
-## Rodando Localmente (Interface + Agente Ao Vivo)
+## Como Rodar Localmente
 
-1. **Backend Python (`backend/`):**
+1. **Ambiente Python (`backend/`):**
    ```bash
    cd backend
    python3 -m venv .venv
@@ -19,19 +22,19 @@ Plataforma unificada do **FlashMacroJr** para provisionamento autônomo TR-069 e
    .venv/bin/playwright install chromium
    cp .env.example .env && chmod 600 .env
    ```
-2. **Compilar Frontend (`dist/`) e iniciar a interface + API Bridge:**
+2. **Compilar a interface TR.Up e subir o servidor local:**
    ```bash
    npm install
    npm run build
    backend/.venv/bin/python backend/api_bridge.py --host 127.0.0.1 --port 8787
    ```
-3. **Abrir no navegador:** acesse `http://127.0.0.1:8787` (clique em *Entrar*, ou use `?autostart=1` no modo local). A barra superior indicará **`API Local Ao Vivo`** com sincronização em tempo real do `backend/data/state.db` e controles reais de **Iniciar / Parar / Verificar ACS / Importar / Exportar**.
+3. **Abrir no navegador:** acesse `http://127.0.0.1:8787`. O painel exibirá a operação ativa, a contagem real do ACS, os grupos de bloqueio ("O que está travando"), a tabela paginada de clientes e a execução ao vivo.
 
-## Preparação para Cloudflare Pages + Supabase
+## Comandos Úteis do Motor (Terminal)
 
-1. Execute `supabase/schema.sql` no SQL Editor do seu projeto Supabase e habilite **Email/Password** em *Authentication*.
-2. Configure no Cloudflare Pages as variáveis de ambiente:
-   - `VITE_SUPABASE_URL`
-   - `VITE_SUPABASE_ANON_KEY`
-   - Build command: `npm run build` | Output directory: `dist`
-3. Rode o `backend/` em um container/VPS persistente (para manter o túnel SSH + Playwright 24/7) sincronizado com o Supabase.
+Todos os comandos existentes continuam idênticos e compatíveis:
+- `backend/.venv/bin/python backend/agent.py sgp-login` — renova a sessão do SGP em navegador visível.
+- `backend/.venv/bin/python backend/agent.py start --retry-offline --workers 4` — inicia a automação contínua.
+- `backend/.venv/bin/python backend/agent.py stop` — parada limpa do agente principal.
+- `backend/.venv/bin/python backend/agent.py status` — resumo rápido da fila local.
+- `backend/.venv/bin/python backend/force.py --mode multi --workers 4` — rodada completa com reconciliação 1:1 no ACS real e varredura multi-contrato.

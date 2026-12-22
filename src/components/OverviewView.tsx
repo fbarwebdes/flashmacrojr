@@ -1,750 +1,1038 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ArrowRight,
-  BookOpen,
+  AlertTriangle,
   CheckCircle2,
   ChevronDown,
+  ChevronRight,
+  Clock,
   Download,
+  FileSpreadsheet,
+  KeyRound,
+  Layers,
+  Play,
   RefreshCw,
+  RotateCcw,
+  Search,
   Server,
-  Settings,
-  ShieldCheck,
-  StepForward,
+  ShieldAlert,
+  SlidersHorizontal,
+  Square,
   Terminal,
+  Upload,
+  WifiOff,
+  X,
+  XCircle,
 } from 'lucide-react';
+import { bridgeFetchLogs } from '../services/bridgeClient';
 import type {
   AcsLiveStats,
   ActiveTab,
   AgentConfigState,
   AgentEvent,
-  AgentStatus,
+  AgentLogEntry,
   ClientTask,
   DaemonState,
+  ForceStartOptions,
+  ForceState,
+  ForceStrategyOptions,
 } from '../types/flashmacro';
-import {
-  computeQueueSummary,
-  ERROR_STATUSES,
-  pickNextPendingTask,
-  STATUS_META,
-} from '../utils/flashmacroLogic';
-import { FieldHelp } from './FieldHelp';
-import { StatusText } from './StatusText';
+import { computeQueueSummary } from '../utils/flashmacroLogic';
+import { exportFilteredClientsCsv, matchesQueueFilter, type QueueFilterKey } from './QueueView';
 
 interface OverviewViewProps {
   clients: ClientTask[];
   events: AgentEvent[];
   config: AgentConfigState;
   daemon: DaemonState;
+  force: ForceState;
   acsStats: AcsLiveStats | null;
   acsSyncing: boolean;
   bridgeConnected: boolean;
+  bridgeUrl: string;
+  operationSlug?: string;
+  isLiveOperation?: boolean;
+  focusBlockersOnly?: boolean;
   onRefreshAcsSync: () => void;
-  onRunNextStep: () => void;
+  onStartForce: (opts: ForceStartOptions) => void;
+  onStopForce: () => void;
+  onStartDaemonQuick: () => void;
+  onStopDaemonQuick: () => void;
+  onOpenLogsSource: (source: 'agent' | 'force') => void;
+  onOpenQueueWithFilter: (filter: QueueFilterKey) => void;
+  onOpenSyncModal: () => void;
+  onExportUpAcs: () => void;
+  onExportForceReport: () => void;
   onVerifyAcsSweep: () => void;
-  onExportCsv: () => void;
-  onToggleDryRun: () => void;
   onSelectClient: (client: ClientTask) => void;
   onNavigate: (tab: ActiveTab) => void;
 }
 
-const STATUS_HELP_DESCRIPTIONS: Partial<Record<AgentStatus, string>> = {
-  OK: 'Configurado pela macro e confirmado como Online no Flashman ACS.',
-  JA_NO_ACS: 'Já estava Online com TR-069 no Flashman antes da macro atuar.',
-  AGUARDANDO_ACS: 'TR-069 salvo no roteador; aguardando próxima varredura de confirmação no ACS.',
-  PENDING: 'Cliente ativo na fila pronto para o próximo worker disponível.',
-  OFFLINE: 'Sem sessão ativa no Radius do SGP durante a última consulta.',
-  UNREACHABLE: 'IP online no Radius, mas o roteador não respondeu nas portas configuradas (ex.: 1717, 80, 8080).',
-  UNSUPPORTED_UI: 'Interface do roteador exige ajuste de driver ou revisão manual.',
-  SEM_TR069: 'Modelo ou firmware sem suporte ao protocolo TR-069.',
-  ERRO_CPE: 'Falha temporária durante navegação no roteador; entra automaticamente na próxima tentativa.',
-  ERRO_SGP: 'Falha temporária na leitura do SGP; entra automaticamente na próxima tentativa.',
-  AUTH_FAILED: 'Senha registrada no SGP foi recusada pelo roteador (evita bloqueio por tentativas).',
-  SEM_SENHA_SGP: 'Cadastro do cliente no SGP não possui senha do roteador preenchida.',
-  SUSPENSO: 'Contrato suspenso na planilha; mantido fora da fila ativa.',
-};
-
-function formatShortTime(iso: string): string {
-  if (!iso) return '—';
-  try {
-    const dt = new Date(iso);
-    if (!Number.isNaN(dt.getTime())) {
-      return dt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-    }
-  } catch {
-    // fallback below
-  }
-  const match = /T(\d{2}:\d{2})/.exec(iso);
-  return match ? match[1] : iso.slice(0, 16);
+interface BlockerGroupDef {
+  id: QueueFilterKey;
+  friendlyTitle: string;
+  techCode: string;
+  actionNeeded: string;
+  tone: 'amber' | 'slate' | 'red';
+  reprocessAction?: {
+    label: string;
+    run: () => void;
+  };
 }
 
-function friendlyEventLabel(eventType: string): string {
-  if (eventType === 'SYNC') return 'Planilha atualizada';
-  if (eventType === 'ACS_SYNC') return 'Leitura real do ACS';
-  if (eventType === 'DAEMON') return 'Automação';
-  const known = STATUS_META[eventType as keyof typeof STATUS_META];
-  return known ? known.label : eventType;
+function formatShortTime(iso?: string): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso.slice(11, 16) || '—';
+  return new Intl.DateTimeFormat('pt-BR', {
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(d);
+}
+
+function pillBadge(entry: AgentLogEntry): { label: string; className: string } {
+  const pill =
+    entry.acsStatusPill ||
+    (entry.category === 'OK'
+      ? 'ATIVO'
+      : entry.category === 'SAVED'
+        ? 'AGUARDANDO'
+        : entry.category === 'ERROR' || entry.category === 'WARN'
+          ? 'INATIVO'
+          : 'INFO');
+  if (pill === 'ATIVO') {
+    return {
+      label: 'Ativo no ACS',
+      className:
+        'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800',
+    };
+  }
+  if (pill === 'AGUARDANDO') {
+    return {
+      label: 'Aguardando ACS',
+      className:
+        'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800',
+    };
+  }
+  if (pill === 'INATIVO') {
+    return {
+      label: 'Não Ativo no ACS',
+      className:
+        'bg-red-50 text-red-800 border-red-200 dark:bg-red-950/60 dark:text-red-300 dark:border-red-800',
+    };
+  }
+  return {
+    label: 'Em andamento',
+    className:
+      'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700',
+  };
 }
 
 export function OverviewView({
   clients,
-  events,
   config,
   daemon,
+  force,
   acsStats,
-  acsSyncing,
   bridgeConnected,
-  onRefreshAcsSync,
-  onRunNextStep,
+  bridgeUrl,
+  operationSlug,
+  isLiveOperation = true,
+  focusBlockersOnly = false,
+  onStartForce,
+  onStopForce,
+  onStartDaemonQuick,
+  onStopDaemonQuick,
+  onOpenLogsSource,
+  onOpenQueueWithFilter,
+  onOpenSyncModal,
+  onExportUpAcs,
+  onExportForceReport,
   onVerifyAcsSweep,
-  onExportCsv,
-  onToggleDryRun,
   onSelectClient,
-  onNavigate,
 }: OverviewViewProps) {
-  const [statusDropdownOpen, setStatusDropdownOpen] = useState(false);
-  const [paramsDropdownOpen, setParamsDropdownOpen] = useState(false);
+  const [selectedBlocker, setSelectedBlocker] = useState<QueueFilterKey | null>(null);
+  const [blockerSearch, setBlockerSearch] = useState('');
+  const [showTechDetails, setShowTechDetails] = useState(false);
+  const [showAdvancedOptions, setShowAdvancedOptions] = useState(false);
+  const [workers, setWorkers] = useState<number>(Math.max(2, Math.min(config.maxWorkers || 4, 5)));
+  const [strategies, setStrategies] = useState<ForceStrategyOptions>({
+    connReq7547: true,
+    extendedPorts: true,
+    extendedPasswords: true,
+    nudgeIntelbras: true,
+    multiContracts: true,
+  });
 
-  const summary = computeQueueSummary(clients);
-  const nextTask = pickNextPendingTask(clients, daemon.retryOffline);
+  // Live summarized activity feed from /api/logs
+  const activeLogSource: 'force' | 'agent' = force.running
+    ? 'force'
+    : daemon.running
+      ? 'agent'
+      : 'force';
+  const [liveEntries, setLiveEntries] = useState<AgentLogEntry[]>([]);
+  const [liveLoading, setLiveLoading] = useState(false);
+  const [liveError, setLiveError] = useState<string | null>(null);
 
-  const statusBreakdown = useMemo(() => {
-    const counts: Partial<Record<AgentStatus, number>> = {};
-    for (const c of clients) {
-      counts[c.agent_status] = (counts[c.agent_status] ?? 0) + 1;
+  const fetchLiveFeed = useCallback(async () => {
+    if (!bridgeConnected) return;
+    setLiveLoading(true);
+    try {
+      const payload = await bridgeFetchLogs(bridgeUrl, {
+        lines: 60,
+        source: activeLogSource,
+      });
+      setLiveEntries(payload.entries.slice(-30).reverse());
+      setLiveError(null);
+    } catch {
+      setLiveError(
+        'Não foi possível ler o histórico ao vivo agora. Verifique se o servidor local (porta 8787) está ativo e clique em Atualizar.',
+      );
+    } finally {
+      setLiveLoading(false);
     }
-    return (Object.entries(counts) as [AgentStatus, number][]).sort((a, b) => b[1] - a[1]);
+  }, [activeLogSource, bridgeConnected, bridgeUrl]);
+
+  useEffect(() => {
+    void fetchLiveFeed();
+    if (!bridgeConnected) return;
+    const ms = force.running || daemon.running ? 3500 : 12000;
+    const id = window.setInterval(() => {
+      void fetchLiveFeed();
+    }, ms);
+    return () => window.clearInterval(id);
+  }, [bridgeConnected, daemon.running, fetchLiveFeed, force.running]);
+
+  const summary = useMemo(() => computeQueueSummary(clients), [clients]);
+
+  // Exact counts per blocker group
+  const blockerCounts = useMemo(() => {
+    let unreachable = 0;
+    let offline = 0;
+    let authFailed = 0;
+    let awaiting = 0;
+    let semTr069 = 0;
+    let inactive = 0;
+    let other = 0;
+    for (const c of clients) {
+      if (c.agent_status === 'UNREACHABLE') unreachable += 1;
+      else if (c.agent_status === 'OFFLINE') offline += 1;
+      else if (c.agent_status === 'AUTH_FAILED' || c.agent_status === 'SEM_SENHA_SGP') authFailed += 1;
+      else if (c.agent_status === 'AGUARDANDO_ACS' || c.agent_status === 'TIMEOUT_ACS') awaiting += 1;
+      else if (c.agent_status === 'SEM_TR069') semTr069 += 1;
+      else if (c.agent_status === 'CONTRATO_INATIVO' || c.agent_status === 'SUSPENSO') inactive += 1;
+      else if (c.agent_status !== 'OK' && c.agent_status !== 'JA_NO_ACS') other += 1;
+    }
+    return { unreachable, offline, authFailed, awaiting, semTr069, inactive, other };
   }, [clients]);
 
-  const attentionClients = clients
-    .filter((c) => ERROR_STATUSES.has(c.agent_status) || c.agent_status === 'OFFLINE')
-    .slice(0, 5);
+  const totalBase = Math.max(1, summary.total);
+  const confirmedAcs = acsStats?.totalCpes ?? summary.completed;
+  const confirmedPct = Math.min(100, Math.round((confirmedAcs / totalBase) * 100));
+  const pendingRecoverable =
+    blockerCounts.unreachable +
+    blockerCounts.offline +
+    blockerCounts.authFailed +
+    blockerCounts.awaiting +
+    blockerCounts.other;
+  const compatibleMax = Math.max(0, summary.total - blockerCounts.semTr069 - blockerCounts.inactive);
+  const anyRunning = force.running || daemon.running;
 
-  const recentEvents = events.slice(0, 5);
+  const blockerGroups: BlockerGroupDef[] = useMemo(
+    () => [
+      {
+        id: 'UNREACHABLE',
+        friendlyTitle: 'Sem acesso remoto',
+        techCode: 'UNREACHABLE',
+        actionNeeded: 'Liberar porta 1717 / gerência remota WAN no roteador',
+        tone: 'amber',
+        reprocessAction: {
+          label: 'Reprocessar grupo',
+          run: () =>
+            onStartForce({
+              mode: 'wave3',
+              scope: 'offline_unreachable',
+              workers,
+              strategies: { ...strategies, extendedPorts: true, connReq7547: true },
+            }),
+        },
+      },
+      {
+        id: 'OFFLINE',
+        friendlyTitle: 'Offline no Radius',
+        techCode: 'OFFLINE',
+        actionNeeded: 'Validar suspensão, cancelamento ou troca de login PPPoE',
+        tone: 'slate',
+        reprocessAction: {
+          label: 'Reprocessar grupo',
+          run: () =>
+            onStartForce({
+              mode: 'wave3',
+              scope: 'offline_unreachable',
+              workers,
+              strategies: { ...strategies, extendedPorts: true, connReq7547: true },
+            }),
+        },
+      },
+      {
+        id: 'AUTH_FAILED',
+        friendlyTitle: 'Senha divergente',
+        techCode: 'AUTH_FAILED',
+        actionNeeded: 'Atualizar a senha do roteador no SGP (sem forçar bloqueio)',
+        tone: 'red',
+        reprocessAction: {
+          label: 'Reprocessar grupo',
+          run: () =>
+            onStartForce({
+              mode: 'drivers',
+              scope: 'actionable',
+              workers,
+              strategies: { ...strategies, extendedPasswords: true },
+            }),
+        },
+      },
+      {
+        id: 'AGUARDANDO_ACS',
+        friendlyTitle: 'Configurado, mas não aparece no ACS',
+        techCode: 'AGUARDANDO_ACS',
+        actionNeeded: 'Verificar rota/firewall até a porta 57547 ou confirmar no ACS',
+        tone: 'amber',
+        reprocessAction: {
+          label: 'Confirmar no ACS',
+          run: onVerifyAcsSweep,
+        },
+      },
+      {
+        id: 'SEM_TR069',
+        friendlyTitle: 'Sem suporte a TR-069',
+        techCode: 'SEM_TR069',
+        actionNeeded: 'Exige troca de equipamento por modelo homologado',
+        tone: 'slate',
+      },
+      ...(blockerCounts.other + blockerCounts.inactive > 0
+        ? [
+            {
+              id: 'OTHER' as QueueFilterKey,
+              friendlyTitle: 'Interface / Contrato inativo',
+              techCode: 'UNSUPPORTED_UI · CONTRATO_INATIVO',
+              actionNeeded: 'Ajustar firmware ISP manualmente ou desconsiderar contrato cancelado',
+              tone: 'slate' as const,
+            },
+          ]
+        : []),
+    ],
+    [blockerCounts.inactive, blockerCounts.other, onStartForce, onVerifyAcsSweep, strategies, workers],
+  );
 
-  const actionableTotal = Math.max(1, summary.total - summary.skipped);
-  const pctOk = Math.round((summary.completed / actionableTotal) * 100);
-  const pctAwaiting = Math.round((summary.awaitingAcs / actionableTotal) * 100);
-  const pctPending = Math.round((summary.pending / actionableTotal) * 100);
-  const pctError = Math.max(0, 100 - pctOk - pctAwaiting - pctPending);
+  const countForBlocker = (id: QueueFilterKey): number => {
+    switch (id) {
+      case 'UNREACHABLE':
+        return blockerCounts.unreachable;
+      case 'OFFLINE':
+        return blockerCounts.offline;
+      case 'AUTH_FAILED':
+        return blockerCounts.authFailed;
+      case 'AGUARDANDO_ACS':
+        return blockerCounts.awaiting;
+      case 'SEM_TR069':
+        return blockerCounts.semTr069;
+      case 'OTHER':
+        return blockerCounts.other + blockerCounts.inactive;
+      default:
+        return 0;
+    }
+  };
 
-  const macroConfiguredTotal = summary.completed + summary.awaitingAcs;
-  const acsHostLabel =
-    acsStats?.acsHost ||
-    (config.acsUrl || '').replace(/^https?:\/\//i, '').replace(/\/.*$/, '') ||
-    'Ambiente Flashman ACS';
+  const selectedBlockerDef = blockerGroups.find((g) => g.id === selectedBlocker) ?? null;
+  const selectedBlockerClients = useMemo(() => {
+    if (!selectedBlocker) return [];
+    const q = blockerSearch.trim().toLowerCase();
+    return clients.filter((c) => {
+      if (!matchesQueueFilter(c.agent_status, selectedBlocker)) return false;
+      if (!q) return true;
+      return (
+        c.client_name.toLowerCase().includes(q) ||
+        c.cpe_model.toLowerCase().includes(q) ||
+        c.cpe_ip.toLowerCase().includes(q) ||
+        c.pppoe_user.toLowerCase().includes(q)
+      );
+    });
+  }, [blockerSearch, clients, selectedBlocker]);
+
+  const iconForBlocker = (id: QueueFilterKey) => {
+    switch (id) {
+      case 'UNREACHABLE':
+        return <ShieldAlert className="h-5 w-5 text-amber-600 dark:text-amber-400 shrink-0" />;
+      case 'OFFLINE':
+        return <WifiOff className="h-5 w-5 text-slate-500 dark:text-slate-400 shrink-0" />;
+      case 'AUTH_FAILED':
+        return <KeyRound className="h-5 w-5 text-red-600 dark:text-red-400 shrink-0" />;
+      case 'AGUARDANDO_ACS':
+        return <Clock className="h-5 w-5 text-amber-600 dark:text-amber-400 shrink-0" />;
+      default:
+        return <XCircle className="h-5 w-5 text-slate-500 dark:text-slate-400 shrink-0" />;
+    }
+  };
 
   return (
-    <div className="space-y-6">
-      {/* Real-Time ACS + Macro Hero Panel with Refresh SYNC button */}
+    <div className="space-y-6 min-w-0">
+      {/* 1. Top 4 Clear Indicator Cards */}
+      {!focusBlockersOnly && (
+      <>
+      <section aria-label="Indicadores principais da operação">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {/* Card 1: Confirmados no ACS */}
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-2 shadow-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                Confirmados no ACS
+              </span>
+              <span className="inline-flex items-center px-2 py-0.5 text-xs font-bold rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 tabular-nums">
+                {confirmedPct}%
+              </span>
+            </div>
+            <p className="text-4xl font-extrabold tracking-tight text-emerald-700 dark:text-emerald-400 tabular-nums">
+              {confirmedAcs}
+            </p>
+            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+              Roteadores já registrados e confirmados no Flashman ACS.
+            </p>
+          </div>
+
+          {/* Card 2: Online agora */}
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-2 shadow-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                Online agora
+              </span>
+              <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            </div>
+            <p className="text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white tabular-nums">
+              {acsStats?.online ?? '—'}
+            </p>
+            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed tabular-nums">
+              {acsStats?.totalCpes != null
+                ? `Comunicando via TR-069 (${acsStats.unstable ?? 0} instáveis · ${acsStats.offline ?? 0} offline no ACS).`
+                : 'Clique em Atualizar no topo para ler o status em tempo real.'}
+            </p>
+          </div>
+
+          {/* Card 3: Pendentes */}
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-2 shadow-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                Pendentes
+              </span>
+              <Clock className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" />
+            </div>
+            <p className="text-4xl font-extrabold tracking-tight text-amber-700 dark:text-amber-400 tabular-nums">
+              {pendingRecoverable}
+            </p>
+            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+              Clientes que ainda podem subir com nova rodada ou ajuste do provedor.
+            </p>
+          </div>
+
+          {/* Card 4: Sem suporte a TR-069 */}
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-2 shadow-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                Sem suporte a TR-069
+              </span>
+              <AlertTriangle className="h-4 w-4 text-slate-400 shrink-0" />
+            </div>
+            <p className="text-4xl font-extrabold tracking-tight text-slate-700 dark:text-slate-300 tabular-nums">
+              {blockerCounts.semTr069}
+            </p>
+            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+              Modelos de varejo sem protocolo CWMP — exigem troca do aparelho.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* 2. Goal Progress Bar (Visible Above the Fold!) */}
       <section
-        aria-label="Contagem real do ambiente ACS e subidas da macro"
-        className="bg-[#FCFBF8] dark:bg-[#1B1F1D] border border-[#DDD6C7] dark:border-[#2C3330] rounded-xl p-5 sm:p-6 space-y-5"
+        aria-label="Progresso da meta de subida"
+        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-3 shadow-xs"
       >
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2 flex-wrap">
-              <Server className="h-4 w-4 text-[#1B4332] dark:text-[#52B788]" aria-hidden="true" />
-              <h2 className="text-base sm:text-lg font-bold text-[#141716] dark:text-[#F5F2EB]">
-                Ambiente ACS em Tempo Real · {acsHostLabel}
-              </h2>
-              <FieldHelp
-                fieldLabel="Ambiente ACS em Tempo Real"
-                title="Leitura direta do Flashman ACS"
-                whatToAsk="Este painel consulta diretamente a tela de dispositivos (/devicelist) do Flashman do cliente para mostrar a quantidade exata de CPEs já presentes no ACS, lado a lado com as CPEs subidas por esta macro. O botão Refresh SYNC atualiza a contagem sem interromper o agente em execução."
-                example="Clique em Refresh SYNC a qualquer momento para comparar o total real do ACS com a fila."
-              />
-            </div>
-            <p className="text-xs text-[#6B665D] dark:text-[#8C948F]">
-              {acsStats?.syncedAt
-                ? `Última leitura direta do ACS às ${formatShortTime(acsStats.syncedAt)}`
-                : 'Clique em Refresh SYNC para ler a contagem exata diretamente do Flashman ACS.'}
-              {daemon.running && (
-                <span className="ml-2 text-emerald-700 dark:text-emerald-400 font-medium">
-                  · Agente ativo (PID {daemon.pid ?? '—'})
-                </span>
-              )}
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={onRefreshAcsSync}
-              disabled={acsSyncing || !bridgeConnected}
-              className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-[#F5F2EB] bg-[#1B4332] hover:bg-[#143326] dark:bg-[#2D6A4F] dark:hover:bg-[#40916C] disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <RefreshCw
-                className={`h-3.5 w-3.5 ${acsSyncing ? 'animate-spin' : ''}`}
-                aria-hidden="true"
-              />
-              <span>{acsSyncing ? 'Sincronizando ACS...' : 'Refresh SYNC'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onNavigate('logs')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-medium text-[#141716] dark:text-[#F2EFE9] bg-[#F5F2EB] dark:bg-[#141716] border border-[#DDD6C7] dark:border-[#343C38] rounded-lg hover:bg-[#ECE7DC] dark:hover:bg-[#232926] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Terminal className="h-3.5 w-3.5 text-[#1B4332] dark:text-[#52B788]" aria-hidden="true" />
-              <span>Ver agent.log</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Side-by-Side Exact Counts: ACS Real vs Macro Uploaded */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {/* Card 1: Real ACS Count */}
-          <div className="rounded-xl border border-[#DDD6C7] dark:border-[#2C3330] bg-[#F5F2EB]/70 dark:bg-[#141716] p-5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-[#57534E] dark:text-[#9CA39E]">
-                Encontradas no ACS (Real)
-              </span>
-              <FieldHelp
-                fieldLabel="CPEs Encontradas no ACS"
-                title="Total real no ambiente Flashman"
-                whatToAsk="Quantidade exata exibida nos cartões oficiais do Flashman ACS do cliente (Total de CPEs, Online, Instável e Offline), incluindo equipamentos já existentes antes da macro e os recém-subidos."
-                align="right"
-              />
-            </div>
-
-            <div className="mt-2.5 flex items-baseline gap-3">
-              <span className="font-display text-4xl font-bold tracking-tight text-[#141716] dark:text-[#F5F2EB] tabular-nums">
-                {acsStats?.totalCpes ?? '—'}
-              </span>
-              <span className="text-xs text-[#6B665D] dark:text-[#8C948F]">
-                CPEs registradas no Flashman
-              </span>
-            </div>
-
-            <div className="mt-3 pt-3 border-t border-[#E4DDD0] dark:border-[#262C29] grid grid-cols-3 gap-2 text-xs tabular-nums">
-              <div>
-                <p className="text-[#6B665D] dark:text-[#8C948F]">Online</p>
-                <p className="font-semibold text-[#15803D] dark:text-emerald-400">
-                  {acsStats?.online ?? '—'}
-                </p>
-              </div>
-              <div>
-                <p className="text-[#6B665D] dark:text-[#8C948F]">Instável</p>
-                <p className="font-semibold text-[#B45309] dark:text-amber-400">
-                  {acsStats?.unstable ?? '—'}
-                </p>
-              </div>
-              <div>
-                <p className="text-[#6B665D] dark:text-[#8C948F]">Offline</p>
-                <p className="font-semibold text-[#57534E] dark:text-[#B7BEB9]">
-                  {acsStats?.offline ?? '—'}
-                </p>
-              </div>
-            </div>
-            {acsStats?.error && (
-              <p className="mt-2 text-[11px] text-amber-700 dark:text-amber-400">
-                {acsStats.error}
-              </p>
-            )}
-          </div>
-
-          {/* Card 2: Macro Uploaded Count */}
-          <div className="rounded-xl border border-[#DDD6C7] dark:border-[#2C3330] bg-[#F5F2EB]/70 dark:bg-[#141716] p-5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-[#57534E] dark:text-[#9CA39E]">
-                Subidas pela Macro (Confirmadas + Aguardando)
-              </span>
-              <FieldHelp
-                fieldLabel="CPEs Subidas pela Macro"
-                title="Contagem da automação FlashMacroJr"
-                whatToAsk="Mostra quantas CPEs da planilha a macro já configurou com TR-069 apontando para a porta 57547. 'Confirmadas' já foram validadas Online no Flashman; 'Aguardando ACS' já tiveram o TR-069 salvo no roteador e serão promovidas na próxima varredura do Passo 2."
-                align="right"
-              />
-            </div>
-
-            <div className="mt-2.5 flex items-baseline gap-3 flex-wrap">
-              <span className="font-display text-4xl font-bold tracking-tight text-[#15803D] dark:text-emerald-400 tabular-nums">
-                {summary.completed}
-              </span>
-              <span className="text-xs font-medium text-[#15803D] dark:text-emerald-400">
-                confirmadas no ACS
-              </span>
-              {summary.awaitingAcs > 0 && (
-                <span className="text-xs font-semibold text-[#B45309] dark:text-amber-400 tabular-nums">
-                  + {summary.awaitingAcs} salvas aguardando varredura
-                </span>
-              )}
-            </div>
-
-            <div className="mt-3 pt-3 border-t border-[#E4DDD0] dark:border-[#262C29] grid grid-cols-3 gap-2 text-xs tabular-nums">
-              <div>
-                <p className="text-[#6B665D] dark:text-[#8C948F]">Total configurado</p>
-                <p className="font-semibold text-[#141716] dark:text-[#F5F2EB]">
-                  {macroConfiguredTotal}
-                </p>
-              </div>
-              <div>
-                <p className="text-[#6B665D] dark:text-[#8C948F]">Na fila agora</p>
-                <p className="font-semibold text-[#1B4332] dark:text-[#52B788]">
-                  {summary.pending}
-                </p>
-              </div>
-              <div>
-                <p className="text-[#6B665D] dark:text-[#8C948F]">Taxa da base ativa</p>
-                <p className="font-semibold text-[#141716] dark:text-[#F5F2EB]">
-                  {summary.completionRate}%
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Clean 4-Metric KPI Strip with Contextual ? Help */}
-      <section aria-label="Resumo dos clientes">
-        <div className="grid grid-cols-2 lg:grid-cols-4 bg-[#FCFBF8] dark:bg-[#1B1F1D] border border-[#DDD6C7] dark:border-[#2C3330] rounded-xl divide-y lg:divide-y-0 lg:divide-x divide-[#DDD6C7] dark:divide-[#2C3330]">
-          <div className="p-5 border-r border-[#DDD6C7] dark:border-[#2C3330] lg:border-r-0">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-[13px] font-medium text-[#57534E] dark:text-[#9CA39E]">
-                Total na planilha
-              </p>
-              <FieldHelp
-                fieldLabel="Total na planilha"
-                title="Base importada do Google Sheets"
-                whatToAsk="Quantidade de clientes únicos importados da planilha do cliente. Contratos suspensos ficam marcados como 'fora da fila' e não são tocados pela automação."
-              />
-            </div>
-            <p className="mt-2 font-display text-[28px] leading-none font-bold tracking-tight text-[#141716] dark:text-[#F5F2EB] tabular-nums">
-              {summary.total}
-            </p>
-            <p className="mt-2 text-xs text-[#6B665D] dark:text-[#8C948F] tabular-nums">
-              {summary.skipped} fora da fila (suspensos/sem TR-069)
-            </p>
-          </div>
-
-          <div className="p-5">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-[13px] font-medium text-[#57534E] dark:text-[#9CA39E]">
-                Confirmados (OK)
-              </p>
-              <FieldHelp
-                fieldLabel="Confirmados"
-                title="CPEs validadas no Flashman"
-                whatToAsk="Soma de clientes com status OK (subidos pela macro e validados Online no ACS) + JA_NO_ACS (já estavam online com TR-069)."
-              />
-            </div>
-            <p className="mt-2 font-display text-[28px] leading-none font-bold tracking-tight text-[#15803D] dark:text-emerald-400 tabular-nums">
-              {summary.completed}
-            </p>
-            <p className="mt-2 text-xs text-[#6B665D] dark:text-[#8C948F] tabular-nums">
-              {summary.completionRate}% prontos no Flashman
-            </p>
-          </div>
-
-          <div className="p-5 border-r border-[#DDD6C7] dark:border-[#2C3330] lg:border-r-0">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-[13px] font-medium text-[#57534E] dark:text-[#9CA39E]">
-                Aguardando ACS
-              </p>
-              <FieldHelp
-                fieldLabel="Aguardando confirmação"
-                title="Configurados aguardando Passo 2"
-                whatToAsk="A macro já salvou os parâmetros TR-069 nesses roteadores e seguiu para o próximo sem travar. Na varredura do Passo 2 (ou ao clicar em 'Confirmar no Flashman'), os que já apareceram Online sobem para OK."
-              />
-            </div>
-            <p className="mt-2 font-display text-[28px] leading-none font-bold tracking-tight text-[#B45309] dark:text-amber-400 tabular-nums">
-              {summary.awaitingAcs}
-            </p>
-            <p className="mt-2 text-xs text-[#6B665D] dark:text-[#8C948F]">
-              TR-069 salvo, prontos para confirmar
-            </p>
-          </div>
-
-          <div className="p-5">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-[13px] font-medium text-[#57534E] dark:text-[#9CA39E]">
-                Na fila e pendências
-              </p>
-              <FieldHelp
-                fieldLabel="Na fila e pendências"
-                title="Clientes restantes para trabalhar"
-                whatToAsk="Inclui clientes ainda na fila (PENDING) mais clientes temporariamente offline, inacessíveis na porta remota ou que precisam de revisão de senha/driver."
-                align="right"
-              />
-            </div>
-            <p className="mt-2 font-display text-[28px] leading-none font-bold tracking-tight text-[#1B4332] dark:text-[#52B788] tabular-nums">
-              {summary.pending + summary.errors + summary.offline}
-            </p>
-            <p className="mt-2 text-xs text-[#6B665D] dark:text-[#8C948F] tabular-nums">
-              {summary.pending} na fila · {summary.errors + summary.offline} para revisar
-            </p>
-          </div>
-        </div>
-      </section>
-
-      {/* Main Action Card */}
-      <section className="bg-[#FCFBF8] dark:bg-[#1B1F1D] border border-[#DDD6C7] dark:border-[#2C3330] rounded-xl p-6 space-y-5">
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-          <div className="space-y-1">
-            <h2 className="text-lg font-bold text-[#141716] dark:text-[#F5F2EB]">
-              Ações rápidas da fila
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <div className="space-y-0.5">
+            <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white tabular-nums">
+              {confirmedAcs} de {summary.total} clientes — {confirmedPct}%
             </h2>
-            <p className="text-sm text-[#57534E] dark:text-[#9CA39E]">
-              {daemon.running
-                ? `Automação em andamento: ${daemon.currentStepLabel}`
-                : nextTask
-                  ? `Próximo da fila: ${nextTask.client_name}`
-                  : 'Todos os clientes elegíveis já foram processados.'}
+            <p className="text-xs text-slate-600 dark:text-slate-400 tabular-nums">
+              Teto técnico compatível: <strong>{compatibleMax}</strong> CPEs (descontando {blockerCounts.semTr069} sem TR-069 e {blockerCounts.inactive} inativos)
+              {acsStats?.syncedAt ? ` · Atualizado às ${formatShortTime(acsStats.syncedAt)}` : ''}
             </p>
           </div>
-
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={onRunNextStep}
-              disabled={!nextTask}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-[#141716] dark:text-[#F2EFE9] bg-[#FCFBF8] dark:bg-[#232926] border border-[#D4CEC2] dark:border-[#343C38] rounded-lg hover:bg-[#ECE7DC] dark:hover:bg-[#2C3330] disabled:opacity-45 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <StepForward className="h-3.5 w-3.5 text-[#1B4332] dark:text-[#52B788]" aria-hidden="true" />
-              <span>Processar próximo</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onVerifyAcsSweep}
-              disabled={summary.awaitingAcs === 0}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-[#141716] dark:text-[#F2EFE9] bg-[#FCFBF8] dark:bg-[#232926] border border-[#D4CEC2] dark:border-[#343C38] rounded-lg hover:bg-[#ECE7DC] dark:hover:bg-[#2C3330] disabled:opacity-45 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <ShieldCheck className="h-3.5 w-3.5 text-[#15803D] dark:text-emerald-400" aria-hidden="true" />
-              <span>Confirmar no Flashman ({summary.awaitingAcs})</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onExportCsv}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#57534E] dark:text-[#D4CEC2] bg-[#F5F2EB] dark:bg-[#141716] border border-[#DDD6C7] dark:border-[#2C3330] rounded-lg hover:bg-[#ECE7DC] dark:hover:bg-[#232926] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Download className="h-3.5 w-3.5 text-[#6B665D] dark:text-[#9CA39E]" aria-hidden="true" />
-              <span>Baixar planilha</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Progress Bar */}
-        <div className="space-y-2 pt-2">
-          <div className="flex items-center justify-between text-xs text-[#57534E] dark:text-[#9CA39E] tabular-nums">
-            <span>Progresso geral ({summary.completionRate}% concluído)</span>
-            <span>
-              {summary.completed} prontos · {summary.awaitingAcs} aguardando · {summary.pending} na fila
-            </span>
-          </div>
-          <div
-            className="h-2 w-full bg-[#ECE7DC] dark:bg-[#262C29] rounded-full overflow-hidden flex"
-            role="img"
-            aria-label={`Progresso: ${pctOk}% concluídos, ${pctAwaiting}% aguardando, ${pctPending}% na fila`}
-          >
-            <div style={{ width: `${pctOk}%` }} className="bg-[#16A34A] dark:bg-emerald-500 transition-all duration-200" />
-            <div style={{ width: `${pctAwaiting}%` }} className="bg-[#D97706] dark:bg-amber-500 transition-all duration-200" />
-            <div style={{ width: `${pctPending}%` }} className="bg-[#2563EB] dark:bg-blue-500 transition-all duration-200" />
-            <div style={{ width: `${pctError}%` }} className="bg-[#DC2626] dark:bg-rose-500 transition-all duration-200" />
-          </div>
-        </div>
-
-        {/* Bottom Row: Test Mode + Supported Models Reminder */}
-        <div className="pt-4 border-t border-[#E8E2D5] dark:border-[#262C29] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div className="inline-flex items-center gap-2">
-            <label className="inline-flex items-center gap-2.5 text-xs text-[#57534E] dark:text-[#B7BEB9] cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={config.dryRun}
-                onChange={onToggleDryRun}
-                className="h-4 w-4 rounded border-[#D4CEC2] dark:border-[#343C38] accent-[#1B4332]"
-              />
-              <span>Ativar modo teste (verifica sem alterar o roteador)</span>
-            </label>
-            <FieldHelp
-              fieldLabel="Modo teste (Dry-Run)"
-              title="Simulação segura sem alterações"
-              whatToAsk="Quando marcado, a macro faz login no roteador e localiza o menu TR-069, mas NÃO clica em Salvar. Deixe desmarcado durante a subida real em produção."
-            />
-          </div>
-
           <button
             type="button"
-            onClick={() => onNavigate('instructions')}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#57534E] dark:text-[#B7BEB9] hover:text-[#1B4332] dark:hover:text-[#52B788] transition-colors cursor-pointer"
+            onClick={() => onOpenQueueWithFilter('all')}
+            className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
           >
-            <CheckCircle2 className="h-3.5 w-3.5 text-[#15803D] dark:text-emerald-400 shrink-0" aria-hidden="true" />
-            <span>Drivers ativos: Intelbras, TP-Link, Mercusys, ZTE + Fallback</span>
-            <BookOpen className="h-3.5 w-3.5 ml-0.5 shrink-0" aria-hidden="true" />
+            <span>Ver todos os clientes</span>
+            <ChevronRight className="h-3.5 w-3.5" />
           </button>
+        </div>
+
+        <div
+          className="h-3.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden"
+          role="progressbar"
+          aria-valuenow={confirmedPct}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-label="Progresso de subida no ACS"
+        >
+          <div
+            className="h-full bg-emerald-600 dark:bg-emerald-500 rounded-full transition-all duration-500"
+            style={{ width: `${confirmedPct}%` }}
+          />
         </div>
       </section>
+      </>
+      )}
 
-      {/* Organized Collapsible Dropdowns: Status Breakdown + User Parameters Summary */}
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
-        {/* Dropdown 1: Detailed Status Breakdown */}
-        <section className="bg-[#FCFBF8] dark:bg-[#1B1F1D] border border-[#DDD6C7] dark:border-[#2C3330] rounded-xl overflow-hidden">
+      {/* 3. "O que está travando" — Product Differentiator */}
+      <section
+        aria-label="O que está travando a subida dos demais CPEs"
+        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4 shadow-xs"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div>
+            <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+              O que está travando
+            </h2>
+            <p className="text-sm text-slate-600 dark:text-slate-400">
+              Clique em qualquer grupo abaixo para ver os clientes, buscar por nome ou exportar a lista pronta em CSV.
+            </p>
+          </div>
           <button
             type="button"
-            onClick={() => setStatusDropdownOpen((v) => !v)}
-            aria-expanded={statusDropdownOpen}
-            className="w-full px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-[#F5F2EB]/60 dark:hover:bg-[#232926]/50 transition-colors cursor-pointer"
+            onClick={onExportForceReport}
+            disabled={!bridgeConnected}
+            className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-45 rounded-xl transition-colors self-start sm:self-auto cursor-pointer"
           >
-            <div>
-              <h3 className="text-sm font-semibold text-[#141716] dark:text-[#F5F2EB]">
-                Detalhamento por status da fila ({statusBreakdown.length} categorias)
-              </h3>
-              <p className="text-xs text-[#6B665D] dark:text-[#8C948F] mt-0.5">
-                Clique para expandir a contagem exata e o significado de cada status
-              </p>
-            </div>
-            <ChevronDown
-              className={`h-4 w-4 text-[#6B665D] dark:text-[#8C948F] shrink-0 transition-transform ${
-                statusDropdownOpen ? 'rotate-180' : ''
-              }`}
-              aria-hidden="true"
-            />
+            <Download className="h-3.5 w-3.5" />
+            <span>Exportar relatório completo</span>
           </button>
+        </div>
 
-          {statusDropdownOpen && (
-            <div className="border-t border-[#E8E2D5] dark:border-[#262C29] divide-y divide-[#E8E2D5] dark:divide-[#262C29]">
-              {statusBreakdown.map(([st, count]) => (
-                <div
-                  key={st}
-                  className="px-5 py-3 flex items-center justify-between gap-4 text-xs"
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <StatusText status={st} />
-                      <span className="font-mono text-[11px] text-[#8C867C]">({st})</span>
-                    </div>
-                    {STATUS_HELP_DESCRIPTIONS[st] && (
-                      <p className="text-[11px] text-[#6B665D] dark:text-[#8C948F] mt-0.5">
-                        {STATUS_HELP_DESCRIPTIONS[st]}
-                      </p>
-                    )}
-                  </div>
-                  <span className="font-mono text-sm font-bold text-[#141716] dark:text-[#F5F2EB] tabular-nums shrink-0">
-                    {count}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-
-        {/* Dropdown 2: Active User-Filled Parameters (Easy to Interpret) */}
-        <section className="bg-[#FCFBF8] dark:bg-[#1B1F1D] border border-[#DDD6C7] dark:border-[#2C3330] rounded-xl overflow-hidden">
-          <button
-            type="button"
-            onClick={() => setParamsDropdownOpen((v) => !v)}
-            aria-expanded={paramsDropdownOpen}
-            className="w-full px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-[#F5F2EB]/60 dark:hover:bg-[#232926]/50 transition-colors cursor-pointer"
-          >
-            <div>
-              <h3 className="text-sm font-semibold text-[#141716] dark:text-[#F5F2EB]">
-                Parâmetros ativos configurados (resumo rápido)
-              </h3>
-              <p className="text-xs text-[#6B665D] dark:text-[#8C948F] mt-0.5">
-                Veja facilmente a URL TR-069, portas, workers e túnel usados agora
-              </p>
-            </div>
-            <ChevronDown
-              className={`h-4 w-4 text-[#6B665D] dark:text-[#8C948F] shrink-0 transition-transform ${
-                paramsDropdownOpen ? 'rotate-180' : ''
-              }`}
-              aria-hidden="true"
-            />
-          </button>
-
-          {paramsDropdownOpen && (
-            <div className="border-t border-[#E8E2D5] dark:border-[#262C29] p-5 space-y-3 text-xs">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="p-3 rounded-lg bg-[#F5F2EB]/70 dark:bg-[#141716] border border-[#E8E2D5] dark:border-[#262C29]">
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="text-[#6B665D] dark:text-[#8C948F]">URL TR-069 aplicada</span>
-                    <FieldHelp
-                      fieldLabel="URL TR-069 aplicada"
-                      title="Endereço gravado no roteador"
-                      whatToAsk="Endereço HTTP padrão gravado em cada roteador para subir no Flashman ACS do provedor (ex.: porta 57547 em HTTP para máxima compatibilidade)."
-                      example="http://acs.isp-provedor.net.br:57547"
-                    />
-                  </div>
-                  <p className="mt-1 font-mono text-[11px] font-semibold text-[#141716] dark:text-[#F2EFE9] break-all">
-                    {config.acsTr069Url || '—'}
-                  </p>
-                </div>
-
-                <div className="p-3 rounded-lg bg-[#F5F2EB]/70 dark:bg-[#141716] border border-[#E8E2D5] dark:border-[#262C29]">
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="text-[#6B665D] dark:text-[#8C948F]">Workers simultâneos</span>
-                    <FieldHelp
-                      fieldLabel="Workers simultâneos"
-                      title="Ritmo paralelo da macro"
-                      whatToAsk="Quantidade de navegadores configurando roteadores ao mesmo tempo pelo túnel SSH. O valor 4 entrega ótimo ritmo sem sobrecarregar a rede do provedor."
-                      example="4"
-                      align="right"
-                    />
-                  </div>
-                  <p className="mt-1 font-mono text-sm font-semibold text-[#141716] dark:text-[#F2EFE9]">
-                    {config.maxWorkers ?? 4} workers · Inform {config.tr069InformInterval}s
-                  </p>
-                </div>
-
-                <div className="p-3 rounded-lg bg-[#F5F2EB]/70 dark:bg-[#141716] border border-[#E8E2D5] dark:border-[#262C29]">
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="text-[#6B665D] dark:text-[#8C948F]">Portas remotas CPE</span>
-                    <FieldHelp
-                      fieldLabel="Portas remotas CPE"
-                      title="Ordem de tentativa de acesso web"
-                      whatToAsk="Portas testadas pela macro para abrir a interface web de cada roteador na rede do cliente (ex.: 1717, 80, 8080)."
-                    />
-                  </div>
-                  <p className="mt-1 font-mono text-xs font-semibold text-[#141716] dark:text-[#F2EFE9]">
-                    {config.cpePorts || '1717,80,8080'} · Horário: {config.activeHours || '24/7'}
-                  </p>
-                </div>
-
-                <div className="p-3 rounded-lg bg-[#F5F2EB]/70 dark:bg-[#141716] border border-[#E8E2D5] dark:border-[#262C29]">
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="text-[#6B665D] dark:text-[#8C948F]">Conexões ativas</span>
-                    <FieldHelp
-                      fieldLabel="Conexões ativas"
-                      title="Status do Túnel SSH e Sessão SGP"
-                      whatToAsk="O Túnel SSH SOCKS5 permite alcançar os IPs internos dos clientes (100.64.x.x) sem VPN; a sessão SGP permite buscar o IP ativo e a senha de cada roteador."
-                      align="right"
-                    />
-                  </div>
-                  <p className="mt-1 text-xs font-semibold text-[#141716] dark:text-[#F2EFE9]">
-                    SSH: {daemon.tunnelConnected ? 'Conectado' : 'Desconectado'} · SGP:{' '}
-                    {daemon.sgpSessionValid ? 'Sessão válida' : 'Requer login'}
-                  </p>
-                </div>
-              </div>
-
-              <div className="pt-1 flex justify-end">
+        <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+          {blockerGroups.map((group) => {
+            const count = countForBlocker(group.id);
+            const isSelected = selectedBlocker === group.id;
+            return (
+              <div
+                key={group.id}
+                className={`p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 transition-colors ${
+                  isSelected
+                    ? 'bg-emerald-50/70 dark:bg-emerald-950/30'
+                    : 'bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                }`}
+              >
                 <button
                   type="button"
-                  onClick={() => onNavigate('config')}
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-[#1B4332] dark:text-[#52B788] hover:underline cursor-pointer"
+                  onClick={() => {
+                    setSelectedBlocker(isSelected ? null : group.id);
+                    setBlockerSearch('');
+                  }}
+                  className="flex items-start sm:items-center gap-3.5 text-left flex-1 min-w-0 cursor-pointer"
                 >
-                  <Settings className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Ajustar parâmetros em Configurar</span>
+                  {iconForBlocker(group.id)}
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-sm font-bold text-slate-900 dark:text-white">
+                        {group.friendlyTitle}
+                      </span>
+                      <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
+                        ({group.techCode})
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-600 dark:text-slate-400">
+                      Próximo passo: <span className="font-medium text-slate-800 dark:text-slate-200">{group.actionNeeded}</span>
+                    </p>
+                  </div>
+                </button>
+
+                <div className="flex items-center justify-between md:justify-end gap-3 shrink-0 pl-8 md:pl-0">
+                  <span
+                    className={`text-xl font-extrabold tabular-nums px-3 py-1 rounded-xl ${
+                      group.tone === 'red'
+                        ? 'bg-red-50 text-red-700 dark:bg-red-950/60 dark:text-red-300'
+                        : group.tone === 'amber'
+                          ? 'bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                          : 'bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-200'
+                    }`}
+                  >
+                    {count}
+                  </span>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedBlocker(isSelected ? null : group.id);
+                        setBlockerSearch('');
+                      }}
+                      className="px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-xl transition-colors cursor-pointer"
+                    >
+                      {isSelected ? 'Fechar lista' : 'Ver lista'}
+                    </button>
+
+                    {group.reprocessAction && count > 0 && (
+                      <button
+                        type="button"
+                        disabled={!bridgeConnected}
+                        onClick={group.reprocessAction.run}
+                        className="px-3 py-2 text-xs font-semibold text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 disabled:opacity-45 rounded-xl transition-colors cursor-pointer"
+                      >
+                        {group.reprocessAction.label}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Inline Expandable Blocker Group Drawer (Search + Export CSV!) */}
+        {selectedBlockerDef && (
+          <div className="rounded-xl border-2 border-emerald-200 dark:border-emerald-800 bg-slate-50/70 dark:bg-slate-950/60 p-4 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  {selectedBlockerDef.friendlyTitle} ({selectedBlockerDef.techCode}) — {selectedBlockerClients.length} cliente(s)
+                </h3>
+                <p className="text-xs text-slate-600 dark:text-slate-400">
+                  Ação recomendada: {selectedBlockerDef.actionNeeded}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    exportFilteredClientsCsv(
+                      selectedBlockerClients,
+                      selectedBlockerDef.id.toLowerCase(),
+                      operationSlug,
+                    )
+                  }
+                  disabled={selectedBlockerClients.length === 0}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 rounded-xl cursor-pointer"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>Exportar lista (CSV)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenQueueWithFilter(selectedBlockerDef.id)}
+                  className="px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 rounded-xl cursor-pointer"
+                >
+                  Abrir na tabela completa
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedBlocker(null)}
+                  aria-label="Fechar lista do grupo"
+                  className="p-2 text-slate-500 hover:text-slate-900 dark:hover:text-white rounded-lg cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
                 </button>
               </div>
             </div>
-          )}
-        </section>
-      </div>
 
-      {/* Two-Column Clean Summary */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-        <section className="xl:col-span-7 bg-[#FCFBF8] dark:bg-[#1B1F1D] border border-[#DDD6C7] dark:border-[#2C3330] rounded-xl overflow-hidden">
-          <div className="px-5 py-4 border-b border-[#DDD6C7] dark:border-[#2C3330] flex items-center justify-between gap-4">
-            <div>
-              <h3 className="text-base font-semibold text-[#141716] dark:text-[#F5F2EB]">
-                Clientes para revisar
-              </h3>
-              <p className="text-xs text-[#6B665D] dark:text-[#8C948F] mt-0.5">
-                Casos com senha recusada, sem conexão ou sem acesso remoto
+            <div className="relative max-w-md">
+              <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={blockerSearch}
+                onChange={(e) => setBlockerSearch(e.target.value)}
+                placeholder="Filtrar cliente neste grupo..."
+                className="w-full pl-9 pr-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
+            </div>
+
+            {selectedBlockerClients.length === 0 ? (
+              <p className="text-xs text-slate-500 py-4 text-center">
+                Nenhum cliente encontrado com esse termo neste grupo.
+              </p>
+            ) : (
+              <div className="max-h-72 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800">
+                {selectedBlockerClients.slice(0, 60).map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => onSelectClient(c)}
+                    className="w-full px-3.5 py-2.5 text-left flex items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors cursor-pointer"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                        {c.client_name}
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        {c.cpe_model || 'Modelo a identificar'}
+                        {c.cpe_ip ? ` · ${c.cpe_ip}` : ''}
+                        {c.pppoe_user ? ` · ${c.pppoe_user}` : ''}
+                      </p>
+                    </div>
+                    <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 shrink-0">
+                      Detalhes →
+                    </span>
+                  </button>
+                ))}
+                {selectedBlockerClients.length > 60 && (
+                  <div className="p-2.5 text-center text-xs text-slate-500 bg-slate-50 dark:bg-slate-950">
+                    Mostrando 60 de {selectedBlockerClients.length}. Use a busca acima ou clique em &ldquo;Abrir na tabela completa&rdquo;.
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* 4. Live Execution Area + Operator Actions in One Place */}
+      {!focusBlockersOnly && (
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Left (7 cols): Live Execution Area */}
+        <section
+          aria-label="Execução ao vivo do TR.Up"
+          className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4 shadow-xs min-w-0"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <div className="flex items-center gap-2">
+                <span
+                  className={`h-2.5 w-2.5 rounded-full ${
+                    anyRunning ? 'bg-emerald-500 animate-pulse' : 'bg-slate-300 dark:bg-slate-600'
+                  }`}
+                />
+                <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                  Execução ao vivo
+                </h2>
+              </div>
+              <p className="text-xs text-slate-600 dark:text-slate-400">
+                {force.running
+                  ? `Rodada profunda em andamento (PID ${force.pid ?? '—'} · modo ${force.mode})`
+                  : daemon.running
+                    ? `Automação contínua ativa (PID ${daemon.pid ?? '—'})`
+                    : 'Agente parado no momento. Escolha uma ação ao lado para iniciar.'}
               </p>
             </div>
+
             <button
               type="button"
-              onClick={() => onNavigate('queue')}
-              className="inline-flex items-center gap-1 text-xs font-medium text-[#1B4332] dark:text-[#52B788] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+              onClick={() => void fetchLiveFeed()}
+              disabled={!bridgeConnected || liveLoading}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-45 rounded-lg cursor-pointer"
             >
-              <span>Ver todos</span>
-              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              <RefreshCw className={`h-3.5 w-3.5 ${liveLoading ? 'animate-spin' : ''}`} />
+              <span>Atualizar</span>
             </button>
           </div>
 
-          {attentionClients.length === 0 ? (
-            <div className="p-8 text-center">
-              <p className="text-sm font-medium text-[#141716] dark:text-[#F2EFE9]">
-                Nenhuma pendência aberta
-              </p>
-              <p className="mt-1 text-xs text-[#6B665D] dark:text-[#8C948F]">
-                Todos os clientes processados até aqui seguiram normalmente.
-              </p>
-            </div>
-          ) : (
-            <ul className="divide-y divide-[#E8E2D5] dark:divide-[#262C29]">
-              {attentionClients.map((client) => (
-                <li
-                  key={client.id}
-                  className="px-5 py-3.5 flex items-center justify-between gap-4 hover:bg-[#F5F2EB]/70 dark:hover:bg-[#232926]/60 transition-colors"
-                >
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-[#141716] dark:text-[#F2EFE9] truncate">
-                      {client.client_name}
-                    </p>
-                    <div className="mt-1">
-                      <StatusText status={client.agent_status} />
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => onSelectClient(client)}
-                    aria-label={`Ver detalhes de ${client.client_name}`}
-                    className="text-xs font-medium text-[#1B4332] dark:text-[#52B788] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    Ver detalhes
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-
-        <section className="xl:col-span-5 bg-[#FCFBF8] dark:bg-[#1B1F1D] border border-[#DDD6C7] dark:border-[#2C3330] rounded-xl overflow-hidden">
-          <div className="px-5 py-4 border-b border-[#DDD6C7] dark:border-[#2C3330] flex items-center justify-between gap-4">
-            <div>
-              <h3 className="text-base font-semibold text-[#141716] dark:text-[#F5F2EB]">
-                Últimas atualizações
-              </h3>
-              <p className="text-xs text-[#6B665D] dark:text-[#8C948F] mt-0.5">
-                Atividades recentes registradas pelo sistema
-              </p>
-            </div>
-            <div className="flex items-center gap-3 shrink-0">
-              <button
-                type="button"
-                onClick={() => onNavigate('logs')}
-                className="inline-flex items-center gap-1 text-xs font-medium text-[#1B4332] dark:text-[#52B788] hover:underline whitespace-nowrap cursor-pointer"
-              >
-                <Terminal className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Logs</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('events')}
-                className="inline-flex items-center gap-1 text-xs font-medium text-[#1B4332] dark:text-[#52B788] hover:underline whitespace-nowrap cursor-pointer"
-              >
-                <span>Histórico</span>
-                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-            </div>
+          {/* Current Step Banner */}
+          <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs space-y-1">
+            <p className="font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide text-[10px]">
+              Etapa atual
+            </p>
+            <p className="text-sm font-medium text-slate-900 dark:text-white break-words">
+              {force.running
+                ? force.currentStepLabel || 'Consultando SGP e configurando CPEs...'
+                : daemon.running
+                  ? daemon.currentStepLabel || 'Processando fila de clientes...'
+                  : force.lastSummary?.finishedAt
+                    ? `Última rodada concluída às ${formatShortTime(force.lastSummary.finishedAt)} · ACS: ${force.lastSummary.acsAfter?.totalCpes ?? confirmedAcs} CPEs.`
+                    : 'Pronto para iniciar uma nova rodada.'}
+            </p>
           </div>
 
-          <ul className="divide-y divide-[#E8E2D5] dark:divide-[#262C29]">
-            {recentEvents.map((ev) => (
-              <li key={ev.id} className="px-5 py-3.5">
-                <div className="flex items-center justify-between gap-2 text-xs text-[#6B665D] dark:text-[#8C948F]">
-                  <span className="font-medium text-[#141716] dark:text-[#E8E2D5]">
-                    {friendlyEventLabel(ev.event_type)}
-                  </span>
-                  <span className="font-mono tabular-nums">
-                    {formatShortTime(ev.created_at)}
-                  </span>
+          {/* Friendly Live Event Feed */}
+          {!isLiveOperation ? (
+            <div className="p-6 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 text-center space-y-2">
+              <Server className="h-6 w-6 text-slate-400 mx-auto" />
+              <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                Operação isolada pronta para execução
+              </p>
+              <p className="text-xs text-slate-600 dark:text-slate-400 max-w-md mx-auto">
+                Os dados, contadores e relatórios desta operação são mantidos separados de outras ISPs. Importe a planilha desta operação ou selecione a operação ligada ao motor local para acompanhar logs ao vivo.
+              </p>
+            </div>
+          ) : !bridgeConnected ? (
+            <div className="p-6 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 text-center space-y-2">
+              <Server className="h-6 w-6 text-slate-400 mx-auto" />
+              <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                Servidor local desconectado
+              </p>
+              <p className="text-xs text-slate-600 dark:text-slate-400 max-w-md mx-auto">
+                Inicie o servidor local do TR.Up (`api_bridge.py` na porta 8787) e clique em <strong>Atualizar</strong> para acompanhar a execução em tempo real.
+              </p>
+            </div>
+          ) : liveError ? (
+            <div className="p-4 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-xs text-red-800 dark:text-red-300">
+              {liveError}
+            </div>
+          ) : liveEntries.length === 0 ? (
+            <div className="p-6 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-center text-xs text-slate-500">
+              Nenhuma atividade registrada ainda. Clique em <strong>Iniciar rodada completa</strong> para começar.
+            </div>
+          ) : (
+            <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+              {liveEntries.slice(0, 10).map((entry) => {
+                const badge = pillBadge(entry);
+                return (
+                  <div
+                    key={`${entry.lineNumber}-${entry.timestamp}`}
+                    className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 flex items-start justify-between gap-3 text-xs"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 text-[11px] font-semibold rounded-full border ${badge.className}`}
+                        >
+                          {badge.label}
+                        </span>
+                        {entry.timestamp && (
+                          <span className="font-mono text-[11px] text-slate-400 tabular-nums">
+                            {entry.timestamp.slice(11, 19)}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-slate-800 dark:text-slate-200 break-words leading-relaxed">
+                        {entry.summary}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Collapsible Technical Details (Collapsed by Default!) */}
+          <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setShowTechDetails((v) => !v)}
+                aria-expanded={showTechDetails}
+                className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+              >
+                <Terminal className="h-3.5 w-3.5" />
+                <span>{showTechDetails ? 'Ocultar detalhes técnicos' : 'Ver detalhes técnicos'}</span>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 transition-transform ${showTechDetails ? 'rotate-180' : ''}`}
+                />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onOpenLogsSource(activeLogSource)}
+                className="text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
+              >
+                Abrir tela completa de logs →
+              </button>
+            </div>
+
+            {showTechDetails && (
+              <div className="p-3 rounded-xl bg-slate-900 text-slate-200 font-mono text-[11px] space-y-1 max-h-56 overflow-auto">
+                <div className="text-slate-400 pb-1 border-b border-slate-800">
+                  TR-069: {config.acsTr069Url} · Inform: {config.tr069InformInterval}s · Origem: {activeLogSource}.log
                 </div>
-                <p className="mt-1 text-sm font-medium text-[#141716] dark:text-[#F2EFE9] truncate">
-                  {ev.client_name === 'SYSTEM' ? 'Sistema' : ev.client_name}
-                </p>
-                <p className="mt-0.5 text-xs text-[#57534E] dark:text-[#9CA39E] line-clamp-2">
-                  {ev.detail}
-                </p>
-              </li>
-            ))}
-          </ul>
+                {liveEntries.slice(0, 15).map((e) => (
+                  <div key={`raw-${e.lineNumber}`} className="break-all leading-relaxed">
+                    <span className="text-slate-500 mr-2">#{e.lineNumber}</span>
+                    {e.raw}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* Right (5 cols): Operator Actions in One Place */}
+        <section
+          aria-label="Ações do operador"
+          className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4 shadow-xs min-w-0"
+        >
+          <div>
+            <h2 className="text-base font-bold text-slate-900 dark:text-white">
+              Ações do operador
+            </h2>
+            <p className="text-xs text-slate-600 dark:text-slate-400">
+              Todas as ações pedem confirmação antes de iniciar ou interromper o agente.
+            </p>
+          </div>
+
+          {/* Workers Picker */}
+          <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+            <label htmlFor="trup-workers" className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+              Velocidade (workers paralelos)
+            </label>
+            <select
+              id="trup-workers"
+              value={workers}
+              onChange={(e) => setWorkers(Number(e.target.value))}
+              className="px-3 py-1.5 text-xs font-semibold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+            >
+              <option value={2}>2 workers · Estável</option>
+              <option value={3}>3 workers · Equilibrado</option>
+              <option value={4}>4 workers · Rápido</option>
+              <option value={5}>5 workers · Máximo</option>
+            </select>
+          </div>
+
+          {/* Primary Action Buttons */}
+          <div className="space-y-2.5">
+            <button
+              type="button"
+              disabled={!bridgeConnected}
+              onClick={() =>
+                onStartForce({
+                  mode: 'multi',
+                  scope: 'non_ok',
+                  workers,
+                  strategies,
+                })
+              }
+              className="w-full py-3 px-4 flex items-center justify-between gap-3 text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 rounded-xl transition-colors cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-2">
+                <Play className="h-4 w-4 shrink-0" />
+                <span>Iniciar rodada completa</span>
+              </span>
+              <span className="text-[11px] font-normal text-emerald-100">Pula ativos</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={!bridgeConnected}
+              onClick={() =>
+                onStartForce({
+                  mode: 'multicontract',
+                  scope: 'non_ok',
+                  workers,
+                  strategies: { ...strategies, multiContracts: true },
+                })
+              }
+              className="w-full py-2.5 px-4 flex items-center justify-between gap-3 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-45 rounded-xl transition-colors cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-2">
+                <Layers className="h-4 w-4 text-emerald-600 shrink-0" />
+                <span>Varrer múltiplos contratos (#2/#3/#4)</span>
+              </span>
+              <span className="text-[11px] font-normal text-slate-500">Zero MAC duplicado</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={!bridgeConnected}
+              onClick={daemon.running ? onStopDaemonQuick : onStartDaemonQuick}
+              className="w-full py-2.5 px-4 flex items-center justify-between gap-3 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-45 rounded-xl transition-colors cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-2">
+                <RotateCcw className="h-4 w-4 text-emerald-600 shrink-0" />
+                <span>{daemon.running ? 'Parar automação contínua' : 'Retomar pendentes em loop'}</span>
+              </span>
+              <span className="text-[11px] font-normal text-slate-500">Offline / WAN</span>
+            </button>
+
+            {force.running && (
+              <button
+                type="button"
+                onClick={onStopForce}
+                className="w-full py-2.5 px-4 flex items-center justify-center gap-2 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-xl transition-colors cursor-pointer"
+              >
+                <Square className="h-3.5 w-3.5" />
+                <span>Parar rodada atual com segurança</span>
+              </button>
+            )}
+          </div>
+
+          {/* Collapsible Advanced Strategy Options */}
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60">
+            <button
+              type="button"
+              onClick={() => setShowAdvancedOptions((v) => !v)}
+              aria-expanded={showAdvancedOptions}
+              className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300 cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-2">
+                <SlidersHorizontal className="h-3.5 w-3.5 text-slate-500" />
+                <span>Opções avançadas da rodada</span>
+              </span>
+              <ChevronDown
+                className={`h-3.5 w-3.5 transition-transform ${showAdvancedOptions ? 'rotate-180' : ''}`}
+              />
+            </button>
+            {showAdvancedOptions && (
+              <div className="px-3.5 pb-3.5 pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2 text-xs">
+                {[
+                  {
+                    key: 'multiContracts' as const,
+                    label: 'Múltiplos contratos SGP (sem duplicar MAC)',
+                  },
+                  { key: 'connReq7547' as const, label: 'Disparar Connection Request (:7547)' },
+                  { key: 'extendedPorts' as const, label: 'Varredura ampliada (20 portas + HTTPS)' },
+                  {
+                    key: 'extendedPasswords' as const,
+                    label: 'Senhas ampliadas SGP (com trava anti-lockout)',
+                  },
+                  { key: 'nudgeIntelbras' as const, label: 'Forçar novo Inform em Intelbras pendentes' },
+                ].map((opt) => (
+                  <label key={opt.key} className="flex items-center gap-2.5 cursor-pointer text-slate-700 dark:text-slate-300">
+                    <input
+                      type="checkbox"
+                      checked={strategies[opt.key]}
+                      onChange={(e) =>
+                        setStrategies((prev) => ({ ...prev, [opt.key]: e.target.checked }))
+                      }
+                      className="h-4 w-4 rounded accent-emerald-600"
+                    />
+                    <span>{opt.label}</span>
+                  </label>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Reports & Sheet Sync */}
+          <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+              Relatórios e planilha
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={!bridgeConnected}
+                onClick={onExportForceReport}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-45 rounded-xl cursor-pointer"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>Relatório cliente</span>
+              </button>
+              <button
+                type="button"
+                disabled={!bridgeConnected}
+                onClick={onExportUpAcs}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-semibold text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 disabled:opacity-45 rounded-xl cursor-pointer"
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5" />
+                <span>Lista UP (Sheets)</span>
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenSyncModal}
+              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl cursor-pointer"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              <span>Importar ou atualizar planilha CSV</span>
+            </button>
+          </div>
         </section>
       </div>
+      )}
     </div>
   );
 }

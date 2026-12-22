@@ -153,42 +153,75 @@ _LOG_LINE_RE = re.compile(
 _WORKER_RE = re.compile(r"\[(W\d+)\]")
 
 
-def _summarize_log_message(level: str, msg: str) -> tuple[str, str]:
-    """Return (category, friendly_summary) for Simple mode."""
+def _summarize_log_message(level: str, msg: str) -> tuple[str, str, str]:
+    """Return (category, acs_status_pill, friendly_summary) for Simple mode.
+
+    acs_status_pill is one of: 'ATIVO', 'AGUARDANDO', 'INATIVO', 'INFO'.
+    """
     m = re.search(r"SAVED TR-069 on\s+(.+?)\s+\(([^)]+)\)", msg)
     if m:
-        return "SAVED", f"TR-069 aplicado com sucesso em {m.group(1)} ({m.group(2)})"
-    m = re.search(r"SGP lookup:\s*(.+?)\s*===", msg)
+        return "SAVED", "AGUARDANDO", f"TR-069 gravado em {m.group(1)} ({m.group(2)}) — aguardando confirmação no ACS"
+    m = re.search(r"Connection Request :7547 ->\s*(.+?)\s+on\s+(\S+)", msg)
     if m:
-        return "SGP", f"Consultando dados no SGP: {m.group(1)}"
+        return "ACS", "AGUARDANDO", f"Connection Request :7547 enviado em {m.group(2)} ({m.group(1)})"
+    m = re.search(r"\[FORCE\]\[[^\]]+\]\s+(.+?)\s+\(([^)]+)\)\s+already in real ACS\s*\(([^)]+)\)", msg)
+    if m:
+        return "OK", "ATIVO", f"{m.group(1)} já confirmado no ACS real ({m.group(3)}) — pulado sem duplicar MAC"
+    m = re.search(r"\[FORCE\]\[MULTICONTRATO\]\s+Iniciando varredura de (.+)", msg)
+    if m:
+        return "SYSTEM", "INFO", f"Multi-Contrato: varrendo {m.group(1)}"
     m = re.search(r"Client\s+(.+?)\s+already Online\+TR069", msg)
     if m:
-        return "OK", f"{m.group(1)} já está Online com TR-069 no Flashman"
+        return "OK", "ATIVO", f"{m.group(1)} já está Online com TR-069 no Flashman ACS"
     m = re.search(r"End-of-queue ACS verification pass promoted (\d+)", msg)
     if m:
-        return "OK", f"Varredura ACS confirmou {m.group(1)} CPE(s) como Online (OK)"
+        cnt = int(m.group(1))
+        return "OK", ("ATIVO" if cnt > 0 else "INFO"), f"Varredura ACS promoveu {cnt} CPE(s) para Ativo no ACS"
+    m = re.search(r"FORCE COMPLETE\s*\|\s*(.+)", msg)
+    if m:
+        return "OK", "ATIVO", f"Rodada concluída: {m.group(1)}"
+    m = re.search(r"\[FORCE\]\[[^\]]+\]\s+(.+?)\s+\(([^)]+)\)\s+->\s+([A-Z0-9_]+)\s*\(([^)]+)\)", msg)
+    if m:
+        code = m.group(3)
+        return ("WARN" if code in {"UNREACHABLE", "OFFLINE"} else "ERROR"), "INATIVO", f"{m.group(1)} ({m.group(2)}) → {code}: {m.group(4)}"
+    m = re.search(r"\[FORCE W\d+\]\[[^\]]+\]\s+(.+?)\s+\(([^)]+)\)\s+->\s+([A-Z0-9_]+):\s*(.+)", msg)
+    if m:
+        code = m.group(3)
+        cat = "WARN" if code in {"UNREACHABLE", "OFFLINE", "SEM_TR069", "UNSUPPORTED_UI"} else "ERROR"
+        return cat, "INATIVO", f"{m.group(1)} ({m.group(2)}) → {code}: {m.group(4)}"
+    m = re.search(r"\[FORCE\]\[[^\]]+\]\s+(.+?)\s+\(([^)]+)\)\s+OPEN PORTS:\s*(.+)", msg)
+    if m:
+        return "CPE", "INFO", f"Portas abertas em {m.group(1)} ({m.group(2)}): {m.group(3)}"
+    m = re.search(r"\[FORCE\s+\d+/\d+\]\[[^\]]+\]\s+SGP lookup:\s*(.+)", msg)
+    if m:
+        return "SGP", "INFO", f"Consultando SGP: {m.group(1)}"
+    m = re.search(r"SGP lookup:\s*(.+?)\s*===", msg)
+    if m:
+        return "SGP", "INFO", f"Consultando dados no SGP: {m.group(1)}"
     m = re.search(r"Pass 2: Checking (\d+)", msg)
     if m:
-        return "ACS", f"Conferindo {m.group(1)} CPE(s) configuradas no Flashman ACS"
+        return "ACS", "INFO", f"Conferindo {m.group(1)} CPE(s) configuradas no Flashman ACS"
     m = re.search(r"Selected driver '([^']+)' for (.+?) \(([^)]+)\)", msg)
     if m:
-        return "CPE", f"Driver {m.group(1)} selecionado para {m.group(2)} ({m.group(3)})"
+        return "CPE", "INFO", f"Driver {m.group(1)} selecionado para {m.group(2)} ({m.group(3)})"
     m = re.search(r"CPE\s+(.+?)\s+\(([^)]+)\)\s+->\s+([A-Z0-9_]+):\s*(.+)", msg)
     if m:
         code = m.group(3)
         cat = "WARN" if code in {"UNREACHABLE", "OFFLINE", "SEM_TR069", "UNSUPPORTED_UI"} else "ERROR"
-        return cat, f"{m.group(1)} ({m.group(2)}) → {code}: {m.group(4)}"
+        return cat, "INATIVO", f"{m.group(1)} ({m.group(2)}) → {code}: {m.group(4)}"
     if "SSH SOCKS5 tunnel ready" in msg:
-        return "SYSTEM", "Túnel SSH SOCKS5 conectado e pronto"
-    if "Starting SpeedBahiaAgent" in msg:
-        return "SYSTEM", msg.replace("Starting SpeedBahiaAgent (FlashMacroJr)", "Agente iniciado")
+        return "SYSTEM", "INFO", "Túnel SSH SOCKS5 conectado e pronto"
+    if "Starting " in msg and "Agent" in msg:
+        return "SYSTEM", "INFO", re.sub(r"Starting\s+\w+Agent(?:\s*\([^)]*\))?", "Agente iniciado", msg)
     if "Synced Google Sheet" in msg:
-        return "SYSTEM", "Planilha Google Sheets sincronizada com a fila local"
+        return "SYSTEM", "INFO", "Planilha Google Sheets sincronizada com a fila local"
+    if "AUTH_FAILED" in msg or "SEM_TR069" in msg or "UNREACHABLE" in msg or "AUSENTE_NO_ACS" in msg:
+        return ("ERROR" if "AUTH_FAILED" in msg else "WARN"), "INATIVO", msg
     if level in ("ERROR", "CRITICAL"):
-        return "ERROR", msg
+        return "ERROR", "INATIVO", msg
     if level == "WARNING":
-        return "WARN", msg
-    return "INFO", msg
+        return "WARN", "INATIVO", msg
+    return "INFO", "INFO", msg
 
 
 def _read_agent_logs(log_path: Path, limit: int = 250, level_filter: str = "ALL", query: str = "") -> Dict[str, Any]:
@@ -225,7 +258,7 @@ def _read_agent_logs(log_path: Path, limit: int = 250, level_filter: str = "ALL"
 
         wm = _WORKER_RE.search(msg)
         worker = wm.group(1) if wm else ""
-        category, summary = _summarize_log_message(lvl, msg)
+        category, acs_pill, summary = _summarize_log_message(lvl, msg)
         entries.append(
             {
                 "lineNumber": line_no,
@@ -234,6 +267,7 @@ def _read_agent_logs(log_path: Path, limit: int = 250, level_filter: str = "ALL"
                 "source": src,
                 "worker": worker,
                 "category": category,
+                "acsStatusPill": acs_pill,
                 "summary": summary,
                 "raw": raw,
             }
@@ -269,16 +303,19 @@ def _tail_log_status(log_path: Path) -> tuple[Optional[str], str]:
     active_client = None
     step_label = "Em espera"
     for line in reversed(lines):
+        m_done = re.search(r"(FORCE COMPLETE \| .+)", line)
         m_proc = re.search(r"Processing client:\s*(.+?)\s*===", line)
-        m_sgp = re.search(r"SGP lookup:\s*(.+?)\s*===", line)
+        m_sgp = re.search(r"SGP lookup:\s*(.+?)(?:\s*===|$)", line)
         m_saved = re.search(r"SAVED TR-069 on\s+(.+?)\s+\(", line)
-        m_pass2 = re.search(r"(Pass 2: Checking .+)", line)
+        m_pass2 = re.search(r"(Pass 2: Checking .+|REAL ACS (?:BEFORE|AFTER) FORCE.+|Audit #\d+ complete.+)", line)
+        if m_done:
+            return None, m_done.group(1)
         if m_pass2:
             return None, m_pass2.group(1)
         if m_saved:
             return m_saved.group(1), f"TR-069 salvo: {m_saved.group(1)}"
         if m_sgp:
-            return m_sgp.group(1), f"Consultando SGP: {m_sgp.group(1)}"
+            return m_sgp.group(1).strip(), f"Consultando SGP: {m_sgp.group(1).strip()}"
         if m_proc:
             return m_proc.group(1), f"Processando: {m_proc.group(1)}"
     return active_client, step_label
@@ -393,6 +430,32 @@ class BridgeHandler(BaseHTTPRequestHandler):
             "currentStepLabel": step_label,
         }
 
+    def _build_force_state(self, cfg: AgentConfig) -> Dict[str, Any]:
+        pid = _read_pid_alive(cfg.data_dir / "force.pid")
+        mode_file = cfg.data_dir / "force_mode.txt"
+        mode = mode_file.read_text(encoding="utf-8").strip() if mode_file.exists() else "full"
+        stop_flag = (cfg.data_dir / "FORCE_STOP").exists()
+        active_client, step_label = _tail_log_status(cfg.logs_dir / "force.log")
+        if pid is None:
+            step_label = "Pronto para iniciar varredura Force"
+            active_client = None
+        last_summary: Optional[Dict[str, Any]] = None
+        summary_file = cfg.data_dir / "force_summary.json"
+        if summary_file.exists():
+            try:
+                last_summary = json.loads(summary_file.read_text(encoding="utf-8"))
+            except Exception:
+                last_summary = None
+        return {
+            "running": pid is not None,
+            "pid": pid,
+            "stopFlag": stop_flag,
+            "mode": mode,
+            "activeClientName": active_client,
+            "currentStepLabel": step_label,
+            "lastSummary": last_summary,
+        }
+
     def do_OPTIONS(self) -> None:
         self.send_response(204)
         self._send_cors()
@@ -409,6 +472,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 {
                     "ok": True,
                     "daemon": self._build_daemon_state(cfg),
+                    "force": self._build_force_state(cfg),
                     "summary": self.db.summary_counts(),
                     "acsStats": _read_acs_stats(cfg),
                 },
@@ -426,9 +490,11 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 limit = 250
             level = (qs.get("level") or ["ALL"])[0]
             query = (qs.get("q") or [""])[0]
+            source = (qs.get("source") or ["agent"])[0].strip().lower()
+            log_file = cfg.logs_dir / ("force.log" if source == "force" else "agent.log")
             return self._send_json(
                 200,
-                _read_agent_logs(cfg.logs_dir / "agent.log", limit=limit, level_filter=level, query=query),
+                _read_agent_logs(log_file, limit=limit, level_filter=level, query=query),
             )
 
         if path == "/api/state":
@@ -467,20 +533,50 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     "clients": clients,
                     "events": events,
                     "daemon": self._build_daemon_state(cfg),
+                    "force": self._build_force_state(cfg),
                     "config": _sanitized_config(cfg, self.server.server_port),
                     "summary": db.summary_counts(),
                     "acsStats": _read_acs_stats(cfg),
                 },
             )
 
-        if path == "/api/export":
+        if path == "/api/export/up-acs":
             cfg = self.cfg
-            csv_path = export_report_csv(self.db, cfg.data_dir / "relatorio_speedbahia.csv")
+            from force import export_up_acs_csv
+            csv_path = export_up_acs_csv(self.db, cfg.data_dir / "clientes_up_acs.csv")
             data = csv_path.read_bytes()
             self.send_response(200)
             self._send_cors()
             self.send_header("Content-Type", "text/csv; charset=utf-8")
-            self.send_header("Content-Disposition", 'attachment; filename="relatorio_flashmacrojr.csv"')
+            self.send_header("Content-Disposition", 'attachment; filename="tr-up-clientes-up-acs.csv"')
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+
+        if path == "/api/export/force-report":
+            cfg = self.cfg
+            from force import export_force_report
+            csv_path = cfg.data_dir / "relatorio_force.csv"
+            export_force_report(self.db, csv_path)
+            data = csv_path.read_bytes()
+            self.send_response(200)
+            self._send_cors()
+            self.send_header("Content-Type", "text/csv; charset=utf-8")
+            self.send_header("Content-Disposition", 'attachment; filename="tr-up-relatorio-pendencias.csv"')
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+
+        if path == "/api/export":
+            cfg = self.cfg
+            csv_path = export_report_csv(self.db, cfg.data_dir / "relatorio_clientes.csv")
+            data = csv_path.read_bytes()
+            self.send_response(200)
+            self._send_cors()
+            self.send_header("Content-Type", "text/csv; charset=utf-8")
+            self.send_header("Content-Disposition", 'attachment; filename="tr-up-relatorio-clientes.csv"')
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
@@ -509,14 +605,116 @@ class BridgeHandler(BaseHTTPRequestHandler):
         cfg = self.cfg
         body = self._read_json()
 
+        if path == "/api/force/start":
+            if _read_pid_alive(cfg.data_dir / "force.pid") is not None:
+                return self._send_json(
+                    409,
+                    {"ok": False, "output": "Agente Force já está em execução.", "force": self._build_force_state(cfg)},
+                )
+            if _read_pid_alive(cfg.data_dir / "agent.pid") is not None:
+                if body.get("switchFromDaemon"):
+                    subprocess.run(
+                        [sys.executable, str(BACKEND_DIR / "agent.py"), "stop"],
+                        cwd=str(BACKEND_DIR),
+                        capture_output=True,
+                        text=True,
+                    )
+                    deadline = time.time() + 7.0
+                    while time.time() < deadline and _read_pid_alive(cfg.data_dir / "agent.pid") is not None:
+                        time.sleep(0.35)
+                else:
+                    return self._send_json(
+                        409,
+                        {"ok": False, "output": "Pare a automação principal antes de iniciar o Force para evitar conflito de túnel SSH.", "force": self._build_force_state(cfg)},
+                    )
+            mode = str(body.get("mode") or "multi").strip().lower()
+            if mode not in {"multi", "multicontract", "hard", "full", "quick", "wave3", "drivers"}:
+                mode = "multi"
+            scope = str(body.get("scope") or "non_ok").strip().lower()
+            if scope not in {"non_ok", "actionable", "offline_unreachable"}:
+                scope = "non_ok"
+            workers = int(body.get("workers") or cfg.max_workers or 4)
+            workers = max(1, min(workers, 8))
+            cmd = [
+                sys.executable,
+                str(BACKEND_DIR / "force.py"),
+                "--mode", mode,
+                "--scope", scope,
+                "--workers", str(workers),
+            ]
+            strategies = body.get("strategies") or {}
+            if isinstance(strategies, dict):
+                if "connReq7547" in strategies:
+                    cmd.append("--connreq-7547" if strategies["connReq7547"] else "--no-connreq-7547")
+                if "extendedPorts" in strategies:
+                    cmd.append("--extended-ports" if strategies["extendedPorts"] else "--no-extended-ports")
+                if "extendedPasswords" in strategies:
+                    cmd.append("--extended-passwords" if strategies["extendedPasswords"] else "--no-extended-passwords")
+                if "nudgeIntelbras" in strategies:
+                    cmd.append("--nudge-intelbras" if strategies["nudgeIntelbras"] else "--no-nudge-intelbras")
+                if "multiContracts" in strategies:
+                    cmd.append("--multi-contracts" if strategies["multiContracts"] else "--no-multi-contracts")
+            (cfg.data_dir / "FORCE_STOP").unlink(missing_ok=True)
+            (cfg.data_dir / "force_mode.txt").write_text(mode, encoding="utf-8")
+            cfg.logs_dir.mkdir(parents=True, exist_ok=True)
+            stdout_log = (cfg.logs_dir / "force_stdout.log").open("a", encoding="utf-8")
+            proc = subprocess.Popen(
+                cmd,
+                cwd=str(BACKEND_DIR),
+                stdout=stdout_log,
+                stderr=stdout_log,
+                stdin=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+            (cfg.data_dir / "force.pid").write_text(str(proc.pid), encoding="utf-8")
+            self.db.log_event("SYSTEM", "FORCE_START", f"Agente Force iniciado via app (modo={mode}, workers={workers}, PID={proc.pid})")
+            return self._send_json(
+                200,
+                {
+                    "ok": True,
+                    "output": f"Agente Force iniciado (modo={mode}, {workers} workers, PID={proc.pid}).",
+                    "force": self._build_force_state(cfg),
+                },
+            )
+
+        if path == "/api/force/stop":
+            (cfg.data_dir / "FORCE_STOP").write_text("stop\n", encoding="utf-8")
+            pid = _read_pid_alive(cfg.data_dir / "force.pid")
+            if pid is not None:
+                try:
+                    os.kill(pid, signal.SIGTERM)
+                except OSError:
+                    pass
+            self.db.log_event("SYSTEM", "FORCE_STOP", "Sinal de parada enviado ao agente Force via app.")
+            return self._send_json(
+                200,
+                {"ok": True, "output": "Sinal de parada enviado ao agente Force.", "force": self._build_force_state(cfg)},
+            )
+
         if path == "/api/daemon/start":
+            force_pid = _read_pid_alive(cfg.data_dir / "force.pid")
+            if force_pid is not None:
+                if body.get("switchFromForce"):
+                    (cfg.data_dir / "FORCE_STOP").write_text("stop\n", encoding="utf-8")
+                    try:
+                        os.kill(force_pid, signal.SIGTERM)
+                    except OSError:
+                        pass
+                    deadline = time.time() + 7.0
+                    while time.time() < deadline and _read_pid_alive(cfg.data_dir / "force.pid") is not None:
+                        time.sleep(0.35)
+                else:
+                    return self._send_json(
+                        409,
+                        {"ok": False, "output": "Pare o agente Force antes de iniciar a automação principal para evitar conflito de túnel SSH.", "daemon": self._build_daemon_state(cfg)},
+                    )
             cmd = [sys.executable, str(BACKEND_DIR / "agent.py"), "start"]
             if body.get("retryOffline"):
                 cmd.append("--retry-offline")
             if body.get("dryRun"):
                 cmd.append("--dry-run")
             if body.get("workers"):
-                cmd.extend(["--workers", str(int(body["workers"]))])
+                cmd.extend(["--workers", str(max(1, min(int(body["workers"]), 8)))])
             res = subprocess.run(cmd, cwd=str(BACKEND_DIR), capture_output=True, text=True)
             return self._send_json(
                 200 if res.returncode == 0 else 409,

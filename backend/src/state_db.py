@@ -135,13 +135,12 @@ class StateDB:
 
             current_status = row["agent_status"]
             # If someone on the team already marked OK or Ñ tem TR in the sheet, respect it
+            # (Do NOT overwrite PENDING back to SUSPENSO so requeued SUSPENSO rows get verified live in SGP!)
             new_status = current_status
             if norm_mark == "OK" and current_status not in {"OK", "JA_NO_ACS"}:
                 new_status = "OK"
             elif norm_mark in {"Ñ TEM TR", "N TEM TR", "NAO TEM TR"}:
                 new_status = "SEM_TR069"
-            elif norm_contract != "ativo" and current_status == "PENDING":
-                new_status = "SUSPENSO"
 
             conn.execute(
                 """
@@ -184,7 +183,6 @@ class StateDB:
                 f"""
                 SELECT * FROM clients
                 WHERE agent_status IN ({placeholders})
-                  AND lower(contract_status) = 'ativo'
                   {excl_sql}
                 ORDER BY
                     CASE agent_status
@@ -202,18 +200,19 @@ class StateDB:
             ).fetchone()
         return self._row_to_task(row) if row else None
 
-    def requeue_statuses(self, statuses: List[str]) -> int:
-        """Reset active clients in the given statuses back to PENDING for immediate re-processing."""
+    def requeue_statuses(self, statuses: List[str], *, include_all_contracts: bool = False) -> int:
+        """Reset clients in the given statuses back to PENDING for immediate re-processing."""
         if not statuses:
             return 0
         placeholders = ",".join("?" for _ in statuses)
+        contract_sql = "" if include_all_contracts else " AND lower(contract_status) = 'ativo'"
         with self._connect() as conn:
             cur = conn.execute(
                 f"""
                 UPDATE clients
                 SET agent_status = 'PENDING', updated_at = ?
                 WHERE agent_status IN ({placeholders})
-                  AND lower(contract_status) = 'ativo'
+                  {contract_sql}
                 """,
                 (_utc_now(), *statuses),
             )

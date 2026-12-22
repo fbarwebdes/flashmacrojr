@@ -4,15 +4,20 @@ from __future__ import annotations
 
 import csv
 import io
+import socket
 from pathlib import Path
 from typing import Dict, List, Tuple
 
 import requests
+import urllib3.util.connection as urllib3_cn
 
 from .state_db import StateDB
 
+# Prefer IPv4 to avoid blackholed IPv6 SYN-SENT stalls on Google Sheets redirects
+urllib3_cn.allowed_gai_family = lambda: socket.AF_INET
 
-def fetch_sheet_rows(csv_url: str, timeout: int = 20) -> List[Tuple[int, str, str, str, str]]:
+
+def fetch_sheet_rows(csv_url: str, timeout: tuple[int, int] = (5, 10)) -> List[Tuple[int, str, str, str, str]]:
     """Download and parse the Speed Bahia client Google Sheet CSV."""
     resp = requests.get(csv_url, timeout=timeout)
     resp.raise_for_status()

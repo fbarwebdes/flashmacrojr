@@ -143,6 +143,7 @@ export interface AgentLogEntry {
   source: string;
   worker: string;
   category: 'SAVED' | 'OK' | 'SGP' | 'ACS' | 'CPE' | 'SYSTEM' | 'WARN' | 'ERROR' | 'INFO';
+  acsStatusPill?: 'ATIVO' | 'AGUARDANDO' | 'INATIVO' | 'INFO';
   summary: string;
   raw: string;
 }
@@ -152,6 +153,49 @@ export interface AgentLogsPayload {
   totalLines: number;
   logPath: string;
   updatedAt: string;
+}
+
+export type ForceMode = 'multi' | 'multicontract' | 'hard' | 'full' | 'quick' | 'wave3' | 'drivers';
+
+export type ForceScope = 'non_ok' | 'actionable' | 'offline_unreachable';
+
+export interface ForceStrategyOptions {
+  connReq7547: boolean;
+  extendedPorts: boolean;
+  extendedPasswords: boolean;
+  nudgeIntelbras: boolean;
+  multiContracts: boolean;
+}
+
+export interface ForceStartOptions {
+  mode: ForceMode;
+  workers: number;
+  scope?: ForceScope;
+  strategies?: ForceStrategyOptions;
+  switchFromDaemon?: boolean;
+}
+
+export interface ForceSummary {
+  finishedAt?: string;
+  mode?: ForceMode;
+  acsBefore?: { totalCpes?: number | null; online?: number | null; unstable?: number | null; offline?: number | null };
+  acsAfter?: { totalCpes?: number | null; online?: number | null; unstable?: number | null; offline?: number | null };
+  deltaRealAcs?: number;
+  sheetClientsConfirmedInRealAcs?: number;
+  uniqueMacsInRealAcs?: number;
+  duplicateMacsInRealAcs?: number;
+  savedDuringForce?: Array<{ client: string; ip: string; model: string }>;
+  finalDbStatusCounts?: Record<string, number>;
+}
+
+export interface ForceState {
+  running: boolean;
+  pid: number | null;
+  stopFlag: boolean;
+  mode: ForceMode;
+  activeClientName: string | null;
+  currentStepLabel: string;
+  lastSummary?: ForceSummary | null;
 }
 
 export type ActiveTab = 'overview' | 'queue' | 'logs' | 'events' | 'config' | 'instructions';

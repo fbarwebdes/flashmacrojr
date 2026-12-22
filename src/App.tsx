@@ -1,42 +1,28 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Activity,
-  BookOpen,
   ChevronDown,
-  ChevronRight,
-  LayoutDashboard,
-  ListChecks,
-  LogOut,
+  Download,
+  FileSpreadsheet,
+  FolderPlus,
   Menu,
-  Moon,
-  Pin,
-  PinOff,
   Play,
-  Search,
-  Settings,
+  RefreshCw,
   Square,
-  Sun,
   Terminal,
-  Upload,
   X,
 } from 'lucide-react';
 import { BrandMark } from './components/BrandMark';
 import { ClientDrawer } from './components/ClientDrawer';
-import { CommandPalette } from './components/CommandPalette';
 import { ConfigView } from './components/ConfigView';
-import { EventsView } from './components/EventsView';
 import { InstructionsView } from './components/InstructionsView';
 import { LoginView } from './components/LoginView';
 import { LogsView } from './components/LogsView';
+import { OperationsView } from './components/OperationsView';
 import { OverviewView } from './components/OverviewView';
-import { QueueView } from './components/QueueView';
+import { exportFilteredClientsCsv, QueueView, type QueueFilterKey } from './components/QueueView';
+import { SidebarNav } from './components/SidebarNav';
 import { SyncCsvModal } from './components/SyncCsvModal';
-import {
-  DEFAULT_CONFIG,
-  INITIAL_DAEMON,
-  SEED_CLIENTS,
-  SEED_EVENTS,
-} from './data/seedData';
+import { DEFAULT_CONFIG, INITIAL_DAEMON, SEED_CLIENTS, SEED_EVENTS } from './data/seedData';
 import { useTheme } from './hooks/useTheme';
 import {
   clearStoredSession,
@@ -46,12 +32,15 @@ import {
   type AuthSession,
 } from './services/authService';
 import {
+  bridgeExportForceReportUrl,
+  bridgeExportUpAcsUrl,
   bridgeExportUrl,
   bridgeRunClient,
-  bridgeRunNext,
   bridgeSaveConfig,
   bridgeStartDaemon,
+  bridgeStartForce,
   bridgeStopDaemon,
+  bridgeStopForce,
   bridgeSyncAcsStats,
   bridgeSyncSheet,
   bridgeUpdateNote,
@@ -60,10 +49,16 @@ import {
   fetchBridgeState,
 } from './services/bridgeClient';
 import {
-  isSupabaseConfigured,
-  supabaseFetchState,
-  supabaseUpdateControl,
-} from './services/supabaseClient';
+  computeOperationSummary,
+  createOperationRecord,
+  formatExecutableOperationLabel,
+  humanizeHostLabel,
+  loadActiveOperationId,
+  loadStoredOperations,
+  saveActiveOperationId,
+  saveStoredOperations,
+} from './services/operationStore';
+import { isSupabaseConfigured, supabaseFetchState } from './services/supabaseClient';
 import type {
   AcsLiveStats,
   ActiveTab,
@@ -72,22 +67,25 @@ import type {
   AgentStatus,
   ClientTask,
   DaemonState,
+  ForceStartOptions,
+  ForceState,
 } from './types/flashmacro';
+import type { OperationRecord, PrimarySection } from './types/operation';
 import {
   computeQueueSummary,
   exportReportCsv,
   mergeSheetRows,
   parseClientSheetCsv,
-  pickNextPendingTask,
   simulateClientProcessing,
   STATUS_META,
 } from './utils/flashmacroLogic';
 
+// Preserved internally for zero data loss of existing operator browser state (see REBRANDING.md)
 const STORAGE_KEYS = {
   clients: 'flashmacrojr_clients_v2',
   events: 'flashmacrojr_events_v2',
   config: 'flashmacrojr_config_v2',
-  sidebarPinned: 'flashmacrojr_sidebar_pinned_v1',
+  sidebarPinned: 'trup_sidebar_pinned_v1',
 };
 
 function loadJson<T>(key: string, fallback: T): T {
@@ -101,125 +99,101 @@ function loadJson<T>(key: string, fallback: T): T {
 }
 
 function nowIsoUtc(): string {
-  return new Date().toISOString().slice(0, 19) + 'Z';
+  return new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
 
 function getInitialAuthSession(): AuthSession | null {
+  const existing = loadStoredSession();
+  if (existing) return existing;
   if (typeof window !== 'undefined') {
     const params = new URLSearchParams(window.location.search);
-    if (params.get('autostart') === '1') {
-      const demo = createDemoSession();
-      persistSession(demo);
-      return demo;
+    if (params.get('autostart') === '1' || window.location.port === '8787') {
+      const localSession = createDemoSession();
+      persistSession(localSession);
+      return localSession;
     }
   }
-  return loadStoredSession();
+  return null;
 }
 
-interface NavItem {
-  id: ActiveTab;
-  label: string;
-  breadcrumb: string;
-  icon: typeof LayoutDashboard;
-}
-
-interface NavGroup {
-  id: 'operation' | 'setup';
-  label: string;
-  items: NavItem[];
-}
-
-const NAV_GROUPS: NavGroup[] = [
-  {
-    id: 'operation',
-    label: 'Operação',
-    items: [
-      {
-        id: 'overview',
-        label: 'Início',
-        breadcrumb: 'Início',
-        icon: LayoutDashboard,
-      },
-      {
-        id: 'queue',
-        label: 'Clientes',
-        breadcrumb: 'Clientes',
-        icon: ListChecks,
-      },
-      {
-        id: 'logs',
-        label: 'Logs ao Vivo',
-        breadcrumb: 'Logs ao Vivo (agent.log)',
-        icon: Terminal,
-      },
-      {
-        id: 'events',
-        label: 'Histórico',
-        breadcrumb: 'Histórico',
-        icon: Activity,
-      },
-    ],
-  },
-  {
-    id: 'setup',
-    label: 'Configuração e Apoio',
-    items: [
-      {
-        id: 'config',
-        label: 'Configurar',
-        breadcrumb: 'Configurar',
-        icon: Settings,
-      },
-      {
-        id: 'instructions',
-        label: 'Instruções e Manuais',
-        breadcrumb: 'Instruções e Manuais',
-        icon: BookOpen,
-      },
-    ],
-  },
-];
-
-const ALL_NAV_ITEMS: NavItem[] = NAV_GROUPS.flatMap((group) => group.items);
+type ConfirmActionModal =
+  | { kind: 'start-daemon'; operationId: string; workers: number; retryOffline: boolean }
+  | { kind: 'start-force'; operationId: string; opts: ForceStartOptions }
+  | { kind: 'stop-active'; target: 'daemon' | 'force' };
 
 export default function App() {
   const { theme, toggleTheme } = useTheme();
   const [session, setSession] = useState<AuthSession | null>(getInitialAuthSession);
+  const [activeSection, setActiveSection] = useState<PrimarySection>('overview');
+  const [queueFilter, setQueueFilter] = useState<QueueFilterKey>('all');
+  const [logSource, setLogSource] = useState<'agent' | 'force'>('force');
 
-  const [activeTab, setActiveTab] = useState<ActiveTab>('overview');
-  const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const [commandOpen, setCommandOpen] = useState(false);
-
-  // Automatic hover-expand sidebar (retracted by default; opens smoothly on mouseover)
+  // Auto-collapsing sidebar pin preference persisted across sessions
   const [sidebarPinned, setSidebarPinned] = useState<boolean>(() =>
     loadJson(STORAGE_KEYS.sidebarPinned, false),
   );
-  const [sidebarHovered, setSidebarHovered] = useState(false);
-  const [openGroups, setOpenGroups] = useState<Record<NavGroup['id'], boolean>>({
-    operation: true,
-    setup: true,
-  });
-  const leaveTimerRef = useRef<number | null>(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const sidebarExpanded = sidebarPinned || sidebarHovered;
-
-  const [clients, setClients] = useState<ClientTask[]>(() =>
+  // Live backend engine state
+  const [liveClients, setLiveClients] = useState<ClientTask[]>(() =>
     loadJson(STORAGE_KEYS.clients, SEED_CLIENTS),
   );
-  const [events, setEvents] = useState<AgentEvent[]>(() =>
+  const [liveEvents, setLiveEvents] = useState<AgentEvent[]>(() =>
     loadJson(STORAGE_KEYS.events, SEED_EVENTS),
   );
   const [config, setConfig] = useState<AgentConfigState>(() =>
     loadJson(STORAGE_KEYS.config, DEFAULT_CONFIG),
   );
   const [daemon, setDaemon] = useState<DaemonState>(INITIAL_DAEMON);
-  const [acsStats, setAcsStats] = useState<AcsLiveStats | null>(null);
+  const [forceState, setForceState] = useState<ForceState>({
+    running: false,
+    pid: null,
+    stopFlag: false,
+    mode: 'multi',
+    activeClientName: null,
+    currentStepLabel: 'Pronto para iniciar',
+    lastSummary: null,
+  });
+  const [liveAcsStats, setLiveAcsStats] = useState<AcsLiveStats | null>(null);
   const [acsSyncing, setAcsSyncing] = useState(false);
   const [bridgeConnected, setBridgeConnected] = useState(false);
+  const [initialLoading, setInitialLoading] = useState(true);
+
+  // Multi-ISP isolated operations state (zero hardcoded ISP names!)
+  const [operations, setOperations] = useState<OperationRecord[]>(() => {
+    const stored = loadStoredOperations();
+    if (stored.length > 0) return stored;
+    return [
+      createOperationRecord({
+        ispName: 'Operação local',
+        source: 'live-local',
+        clients: loadJson(STORAGE_KEYS.clients, SEED_CLIENTS),
+        events: loadJson(STORAGE_KEYS.events, SEED_EVENTS),
+      }),
+    ];
+  });
+  const [activeOperationId, setActiveOperationId] = useState<string>(() => {
+    const storedId = loadActiveOperationId();
+    const storedOps = loadStoredOperations();
+    if (storedId && storedOps.some((o) => o.id === storedId)) return storedId;
+    return storedOps[0]?.id ?? '';
+  });
+  const [opPickerOpen, setOpPickerOpen] = useState(false);
 
   const [selectedClientId, setSelectedClientId] = useState<number | null>(null);
   const [syncModalOpen, setSyncModalOpen] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [confirmModal, setConfirmModal] = useState<ConfirmActionModal | null>(null);
+  const [actionBusy, setActionBusy] = useState(false);
+  const [notice, setNotice] = useState<{ tone: 'info' | 'success' | 'error'; text: string } | null>(
+    null,
+  );
+  const noticeTimerRef = useRef<number | null>(null);
+
+  const showNotice = useCallback((text: string, tone: 'info' | 'success' | 'error' = 'info') => {
+    setNotice({ text, tone });
+    if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = window.setTimeout(() => setNotice(null), 5000);
+  }, []);
 
   const effectiveBridgeUrl = useMemo(() => {
     const configured = (config.apiBridgeUrl || '').trim();
@@ -230,43 +204,109 @@ export default function App() {
     return 'http://127.0.0.1:8787';
   }, [config.apiBridgeUrl]);
 
+  // Persist sidebar pin & operations
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.sidebarPinned, JSON.stringify(sidebarPinned));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [sidebarPinned]);
+
+  useEffect(() => {
+    saveStoredOperations(operations);
+  }, [operations]);
+
+  useEffect(() => {
+    if (activeOperationId) saveActiveOperationId(activeOperationId);
+  }, [activeOperationId]);
+
+  // Ensure activeOperationId always points to an existing operation
+  const activeOperation = useMemo(() => {
+    return operations.find((o) => o.id === activeOperationId) ?? operations[0];
+  }, [activeOperationId, operations]);
+
+  useEffect(() => {
+    if (activeOperation && activeOperation.id !== activeOperationId) {
+      setActiveOperationId(activeOperation.id);
+    }
+  }, [activeOperation, activeOperationId]);
+
   const refreshLiveBackend = useCallback(async () => {
     try {
       const state = await fetchBridgeState(effectiveBridgeUrl);
       setBridgeConnected(true);
-      setClients(state.clients);
-      setEvents(state.events);
+      setLiveClients(state.clients);
+      setLiveEvents(state.events);
       setDaemon(state.daemon);
-      if (state.acsStats) {
-        setAcsStats(state.acsStats);
-      }
-      if (state.config) {
-        setConfig((prev) => ({ ...prev, ...state.config }));
-      }
+      if (state.force) setForceState(state.force);
+      if (state.acsStats) setLiveAcsStats(state.acsStats);
+      if (state.config) setConfig((prev) => ({ ...prev, ...state.config }));
+
+      // Dynamically synchronize the live-local operation record (never hardcoding any ISP name!)
+      const host = state.acsStats?.acsHost || state.config?.acsUrl || '';
+      const dynamicName = humanizeHostLabel(host);
+      const isRun = Boolean(state.force?.running || state.daemon?.running);
+      const nextStatus = isRun
+        ? 'running'
+        : state.force?.lastSummary?.finishedAt
+          ? 'completed'
+          : 'idle';
+      const nextSummary = computeOperationSummary(state.clients, state.acsStats ?? null);
+
+      setOperations((prev) => {
+        const idx = prev.findIndex((o) => o.source === 'live-local');
+        if (idx === -1) {
+          const created = createOperationRecord({
+            ispName: dynamicName,
+            acsHost: host.replace(/^https?:\/\//i, '').replace(/\/.*$/, ''),
+            tr069Url: state.config?.acsTr069Url || '',
+            sheetUrl: state.config?.googleSheetUrl || '',
+            source: 'live-local',
+            clients: state.clients,
+            events: state.events,
+            acsStats: state.acsStats ?? null,
+          });
+          created.status = nextStatus;
+          created.summary = nextSummary;
+          created.lastRunAt = state.force?.lastSummary?.finishedAt || created.lastRunAt;
+          return [created, ...prev];
+        }
+        const existing = prev[idx];
+        const updated: OperationRecord = {
+          ...existing,
+          ispName: existing.ispName === 'Operação local' && host ? dynamicName : existing.ispName,
+          slug:
+            existing.ispName === 'Operação local' && host
+              ? dynamicName.toLowerCase().replace(/[^a-z0-9]+/g, '-')
+              : existing.slug,
+          acsHost: host.replace(/^https?:\/\//i, '').replace(/\/.*$/, '') || existing.acsHost,
+          tr069Url: state.config?.acsTr069Url || existing.tr069Url,
+          sheetUrl: state.config?.googleSheetUrl || existing.sheetUrl,
+          status: nextStatus,
+          acsStats: state.acsStats ?? existing.acsStats,
+          summary: nextSummary,
+          lastRunAt: state.force?.lastSummary?.finishedAt || existing.lastRunAt,
+        };
+        const copy = [...prev];
+        copy[idx] = updated;
+        return copy;
+      });
       return true;
     } catch {
       setBridgeConnected(false);
       if (isSupabaseConfigured() && session?.accessToken) {
         try {
           const sb = await supabaseFetchState(session.accessToken);
-          if (sb.clients.length > 0) setClients(sb.clients);
-          if (sb.events.length > 0) setEvents(sb.events);
-          if (sb.control) {
-            setDaemon((prev) => ({
-              ...prev,
-              running: Boolean(sb.control?.worker_running),
-              pid: (sb.control?.worker_pid as number | null) ?? null,
-              tunnelConnected: Boolean(sb.control?.tunnel_connected),
-              sgpSessionValid: Boolean(sb.control?.sgp_session_valid),
-              activeClientName: (sb.control?.active_client_name as string | null) ?? null,
-              currentStepLabel: String(sb.control?.current_step_label || prev.currentStepLabel),
-            }));
-          }
+          if (sb.clients.length > 0) setLiveClients(sb.clients);
+          if (sb.events.length > 0) setLiveEvents(sb.events);
         } catch {
-          // Keep current state if Supabase is temporarily unreachable
+          // Keep current state safely
         }
       }
       return false;
+    } finally {
+      setInitialLoading(false);
     }
   }, [effectiveBridgeUrl, session?.accessToken]);
 
@@ -275,450 +315,389 @@ export default function App() {
     void refreshLiveBackend();
     const timer = window.setInterval(() => {
       void refreshLiveBackend();
-    }, 3000);
+    }, 3500);
     return () => window.clearInterval(timer);
   }, [refreshLiveBackend, session]);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.sidebarPinned, JSON.stringify(sidebarPinned));
-    } catch {
-      // Ignore storage quota issues
-    }
-  }, [sidebarPinned]);
+  // Isolated view data for the currently selected operation (zero cross-ISP data mixing!)
+  const isViewingLiveOp = activeOperation?.source === 'live-local';
+  const currentClients = isViewingLiveOp ? liveClients : activeOperation?.clients ?? [];
+  const currentEvents = isViewingLiveOp ? liveEvents : activeOperation?.events ?? [];
+  const currentAcsStats = isViewingLiveOp ? liveAcsStats : activeOperation?.acsStats ?? null;
+  const anyRunning = forceState.running || daemon.running;
+  const liveOperation = useMemo(
+    () => operations.find((o) => o.source === 'live-local') ?? null,
+    [operations],
+  );
+  const runningOperation = anyRunning ? liveOperation : null;
 
-  useEffect(() => {
-    return () => {
-      if (leaveTimerRef.current) window.clearTimeout(leaveTimerRef.current);
-    };
-  }, []);
-
-  // Global Cmd/Ctrl+K shortcut for premium Command Palette
-  useEffect(() => {
-    if (!session) return;
-    const handleGlobalKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setCommandOpen((prev) => !prev);
-      }
-    };
-    window.addEventListener('keydown', handleGlobalKey);
-    return () => window.removeEventListener('keydown', handleGlobalKey);
-  }, [session]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.clients, JSON.stringify(clients));
-    } catch {
-      // Ignore storage quota issues
-    }
-  }, [clients]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.events, JSON.stringify(events));
-    } catch {
-      // Ignore storage quota issues
-    }
-  }, [events]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.config, JSON.stringify(config));
-    } catch {
-      // Ignore storage quota issues
-    }
-  }, [config]);
-
-  const showNotice = useCallback((message: string) => {
-    setNotice(message);
-  }, []);
-
-  useEffect(() => {
-    if (!notice) return;
-    const timer = window.setTimeout(() => setNotice(null), 4000);
-    return () => window.clearTimeout(timer);
-  }, [notice]);
-
-  const handleSidebarEnter = () => {
-    if (leaveTimerRef.current) {
-      window.clearTimeout(leaveTimerRef.current);
-      leaveTimerRef.current = null;
-    }
-    setSidebarHovered(true);
-  };
-
-  const handleSidebarLeave = () => {
-    if (leaveTimerRef.current) window.clearTimeout(leaveTimerRef.current);
-    leaveTimerRef.current = window.setTimeout(() => {
-      setSidebarHovered(false);
-    }, 120);
-  };
-
-  const handleAuthenticated = useCallback((nextSession: AuthSession) => {
-    persistSession(nextSession);
-    setSession(nextSession);
-    setActiveTab('overview');
-  }, []);
-
-  const handleSignOut = useCallback(() => {
-    clearStoredSession();
-    setDaemon((prev) => ({ ...prev, running: false, pid: null }));
-    setSelectedClientId(null);
-    setSyncModalOpen(false);
-    setCommandOpen(false);
-    setMobileNavOpen(false);
-    setNotice(null);
-    setSession(null);
-  }, []);
-
-  const appendEvent = useCallback(
-    (clientName: string, eventType: string, detail: string) => {
-      const entry: AgentEvent = {
-        id: Date.now() + Math.floor(Math.random() * 1000),
-        client_name: clientName,
-        event_type: eventType,
-        detail,
-        created_at: nowIsoUtc(),
-      };
-      setEvents((prev) => [entry, ...prev].slice(0, 200));
-    },
-    [],
+  const summary = useMemo(() => computeQueueSummary(currentClients), [currentClients]);
+  const blockersCount = useMemo(
+    () =>
+      currentClients.filter(
+        (c) =>
+          c.agent_status !== 'OK' &&
+          c.agent_status !== 'JA_NO_ACS' &&
+          c.agent_status !== 'PENDING',
+      ).length,
+    [currentClients],
   );
 
-  const runSingleClient = useCallback(
-    (target: ClientTask) => {
-      if (bridgeConnected) {
-        void bridgeRunClient(effectiveBridgeUrl, target.client_name)
-          .then((res) => {
-            showNotice(res.message || `Processamento de ${target.client_name} iniciado.`);
-            void refreshLiveBackend();
-          })
-          .catch(() => showNotice('Erro ao acionar o backend local para este cliente.'));
-        return;
-      }
-      const now = nowIsoUtc();
-      const { updated, eventType, eventDetail } = simulateClientProcessing(
-        target,
-        config,
-        now,
-      );
-      const statusLabel = STATUS_META[updated.agent_status]?.label ?? updated.agent_status;
-      setClients((prev) =>
-        prev.map((c) => (c.id === target.id ? updated : c)),
-      );
-      appendEvent(target.client_name, eventType, eventDetail);
-      setDaemon((prev) => ({
-        ...prev,
-        activeClientName: target.client_name,
-        currentStepLabel: `${target.client_name} · ${statusLabel}`,
-      }));
-      showNotice(`${target.client_name}: atualizado para "${statusLabel}".`);
-    },
-    [appendEvent, bridgeConnected, config, effectiveBridgeUrl, refreshLiveBackend, showNotice],
+  const selectedClient = useMemo(
+    () => currentClients.find((c) => c.id === selectedClientId) ?? null,
+    [currentClients, selectedClientId],
   );
 
-  const handleRunNextStep = useCallback(() => {
-    if (bridgeConnected) {
-      void bridgeRunNext(effectiveBridgeUrl)
-        .then((res) => {
-          showNotice(res.message || 'Execução do próximo cliente iniciada.');
-          void refreshLiveBackend();
-        })
-        .catch(() => showNotice('Erro ao iniciar próxima execução no backend.'));
-      return;
-    }
-    const next = pickNextPendingTask(clients, daemon.retryOffline);
-    if (!next) {
-      showNotice('Não há mais clientes aguardando na fila.');
-      return;
-    }
-    runSingleClient(next);
-  }, [bridgeConnected, clients, daemon.retryOffline, effectiveBridgeUrl, refreshLiveBackend, runSingleClient, showNotice]);
-
-  const handleVerifyAcsSweep = useCallback(() => {
-    if (bridgeConnected) {
-      void bridgeVerifyAcs(effectiveBridgeUrl)
-        .then((res) => {
-          showNotice(res.message || 'Varredura no Flashman ACS iniciada.');
-          void refreshLiveBackend();
-        })
-        .catch(() => showNotice('Erro ao iniciar varredura no Flashman ACS.'));
-      return;
-    }
-    const now = nowIsoUtc();
-    const awaiting = clients.filter(
-      (c) => c.agent_status === 'AGUARDANDO_ACS' || c.agent_status === 'TIMEOUT_ACS',
-    );
-    if (awaiting.length === 0) {
-      showNotice('Nenhum cliente aguardando confirmação no momento.');
-      return;
-    }
-
-    const promotedIds = new Set(awaiting.map((c) => c.id));
-    setClients((prev) =>
-      prev.map((c) =>
-        promotedIds.has(c.id)
-          ? {
-              ...c,
-              agent_status: 'OK',
-              acs_status: 'Conectado e confirmado',
-              last_error: '',
-              updated_at: now,
-            }
-          : c,
-      ),
-    );
-
-    for (const item of awaiting) {
-      appendEvent(
-        item.client_name,
-        'OK',
-        `Roteador confirmado online no Flashman (${item.cpe_model || 'Modelo identificado'}).`,
-      );
-    }
-
-    setDaemon((prev) => ({
-      ...prev,
-      lastSweepAt: now,
-      currentStepLabel: `Confirmação concluída: ${awaiting.length} cliente(s) finalizados`,
-    }));
-    showNotice(`Confirmação concluída: ${awaiting.length} cliente(s) marcados como concluídos.`);
-  }, [appendEvent, bridgeConnected, clients, effectiveBridgeUrl, refreshLiveBackend, showNotice]);
-
-  const handleToggleDaemon = useCallback(() => {
-    if (bridgeConnected) {
-      if (daemon.running) {
-        void bridgeStopDaemon(effectiveBridgeUrl)
-          .then(() => {
-            showNotice('Comando de parada enviado ao agente local.');
-            void refreshLiveBackend();
-          })
-          .catch(() => showNotice('Falha ao parar agente local.'));
-      } else {
-        void bridgeStartDaemon(effectiveBridgeUrl, {
-          retryOffline: daemon.retryOffline,
-          dryRun: config.dryRun,
-        })
-          .then((res) => {
-            showNotice(res.output || 'Agente local iniciado em segundo plano.');
-            void refreshLiveBackend();
-          })
-          .catch(() => showNotice('Falha ao iniciar agente local.'));
-      }
-      return;
-    }
-    if (isSupabaseConfigured() && session?.accessToken) {
-      const nextState = daemon.running ? 'STOPPED' : 'RUNNING';
-      void supabaseUpdateControl({ desired_state: nextState }, session.accessToken);
-    }
-    setDaemon((prev) => {
-      if (prev.running) {
-        appendEvent(
-          'SYSTEM',
-          'DAEMON',
-          'Automação pausada pelo operador com segurança.',
-        );
-        showNotice('Automação pausada com segurança.');
-        return {
-          ...prev,
-          running: false,
-          pid: null,
-          stopFlag: true,
-          activeClientName: null,
-          currentStepLabel: 'Automação pausada',
-        };
-      }
-      const nextPid = 18420 + (Math.floor(Date.now() / 1000) % 900);
-      appendEvent(
-        'SYSTEM',
-        'DAEMON',
-        `Automação iniciada${config.dryRun ? ' em modo teste' : ''}.`,
-      );
-      showNotice(
-        config.dryRun
-          ? 'Automação iniciada em modo teste (sem alterar roteadores).'
-          : 'Automação iniciada para a fila de clientes.',
-      );
-      return {
-        ...prev,
-        running: true,
-        pid: nextPid,
-        stopFlag: false,
-        currentStepLabel: 'Processando fila de clientes...',
-      };
-    });
-  }, [appendEvent, bridgeConnected, config.dryRun, daemon.retryOffline, daemon.running, effectiveBridgeUrl, refreshLiveBackend, session?.accessToken, showNotice]);
-
-  useEffect(() => {
-    if (!session || !daemon.running || bridgeConnected) return;
-    const timer = window.setInterval(() => {
-      const next = pickNextPendingTask(clients, daemon.retryOffline);
-      if (next) {
-        runSingleClient(next);
-        return;
-      }
-      const awaitingCount = clients.filter(
-        (c) => c.agent_status === 'AGUARDANDO_ACS' || c.agent_status === 'TIMEOUT_ACS',
-      ).length;
-      if (awaitingCount > 0) {
-        handleVerifyAcsSweep();
-        return;
-      }
-      setDaemon((prev) => ({
-        ...prev,
-        running: false,
-        pid: null,
-        activeClientName: null,
-        currentStepLabel: 'Fila concluída automaticamente',
-      }));
-      appendEvent(
-        'SYSTEM',
-        'DAEMON',
-        'Todos os clientes da fila foram processados e verificados.',
-      );
-    }, 2400);
-
-    return () => window.clearInterval(timer);
-  }, [
-    appendEvent,
-    clients,
-    daemon.retryOffline,
-    daemon.running,
-    handleVerifyAcsSweep,
-    runSingleClient,
-    session,
-  ]);
+  // Header progress for the actively running operation
+  const runningPct = useMemo(() => {
+    if (!runningOperation) return 0;
+    const total = Math.max(1, runningOperation.summary.totalBase);
+    return Math.min(100, Math.round((runningOperation.summary.confirmed / total) * 100));
+  }, [runningOperation]);
 
   const handleRefreshAcsSync = useCallback(() => {
-    if (!bridgeConnected || acsSyncing) return;
+    if (!isViewingLiveOp) {
+      showNotice(
+        'Esta operação é isolada localmente. Importe um CSV ou selecione a operação vinculada ao motor local para ler o ACS em tempo real.',
+        'info',
+      );
+      return;
+    }
+    if (!bridgeConnected || acsSyncing) {
+      if (!bridgeConnected) {
+        showNotice(
+          'Servidor local indisponível. Inicie o TR.Up na porta 8787 e clique em Atualizar.',
+          'error',
+        );
+      }
+      return;
+    }
     setAcsSyncing(true);
     void bridgeSyncAcsStats(effectiveBridgeUrl)
       .then((res) => {
         if (res.acsStats) {
-          setAcsStats(res.acsStats);
+          setLiveAcsStats(res.acsStats);
           if (res.acsStats.totalCpes != null) {
             showNotice(
-              `ACS sincronizado: ${res.acsStats.totalCpes} CPE(s) no ambiente (${res.acsStats.online ?? 0} online).`,
+              `ACS atualizado: ${res.acsStats.totalCpes} CPEs confirmados (${res.acsStats.online ?? 0} online agora).`,
+              'success',
             );
           } else {
-            showNotice(res.acsStats.error || 'Leitura do ACS concluída.');
+            showNotice(res.acsStats.error || 'Não foi possível ler o ACS agora.', 'error');
           }
         }
         void refreshLiveBackend();
       })
-      .catch(() => {
-        showNotice('Falha ao consultar o Flashman ACS. Verifique se a API local está ativa.');
-      })
-      .finally(() => {
-        setAcsSyncing(false);
+      .catch(() =>
+        showNotice(
+          'Não foi possível consultar o ACS. Confirme se o servidor local está ativo.',
+          'error',
+        ),
+      )
+      .finally(() => setAcsSyncing(false));
+  }, [acsSyncing, bridgeConnected, effectiveBridgeUrl, isViewingLiveOp, refreshLiveBackend, showNotice]);
+
+  const openStartDaemonConfirm = useCallback(
+    (targetOpId?: string) => {
+      const opId = targetOpId || activeOperation?.id || '';
+      const pendingNew = currentClients.filter((c) => c.agent_status === 'PENDING').length;
+      setConfirmModal({
+        kind: 'start-daemon',
+        operationId: opId,
+        workers: Math.max(2, Math.min(config.maxWorkers || 4, 5)),
+        retryOffline: pendingNew === 0 ? true : daemon.retryOffline,
       });
-  }, [acsSyncing, bridgeConnected, effectiveBridgeUrl, refreshLiveBackend, showNotice]);
+    },
+    [activeOperation?.id, config.maxWorkers, currentClients, daemon.retryOffline],
+  );
+
+  const openStartForceConfirm = useCallback(
+    (opts: ForceStartOptions, targetOpId?: string) => {
+      const opId = targetOpId || activeOperation?.id || '';
+      setConfirmModal({ kind: 'start-force', operationId: opId, opts });
+    },
+    [activeOperation?.id],
+  );
+
+  const handleHeaderStartStop = useCallback(() => {
+    if (forceState.running) {
+      setConfirmModal({ kind: 'stop-active', target: 'force' });
+      return;
+    }
+    if (daemon.running) {
+      setConfirmModal({ kind: 'stop-active', target: 'daemon' });
+      return;
+    }
+    openStartForceConfirm({
+      mode: 'multi',
+      scope: 'non_ok',
+      workers: Math.max(2, Math.min(config.maxWorkers || 4, 5)),
+      strategies: {
+        connReq7547: true,
+        extendedPorts: true,
+        extendedPasswords: true,
+        nudgeIntelbras: true,
+        multiContracts: true,
+      },
+    });
+  }, [config.maxWorkers, daemon.running, forceState.running, openStartForceConfirm]);
+
+  const executeConfirmedAction = useCallback(() => {
+    if (!confirmModal) return;
+    setActionBusy(true);
+
+    if (confirmModal.kind === 'stop-active') {
+      const stopPromise =
+        confirmModal.target === 'force'
+          ? bridgeStopForce(effectiveBridgeUrl)
+          : bridgeStopDaemon(effectiveBridgeUrl);
+      void stopPromise
+        .then((res) => {
+          showNotice(
+            res.output || 'Parada limpa enviada. A operação sairá de execução ao encerrar os roteadores ativos.',
+            'success',
+          );
+          setConfirmModal(null);
+          void refreshLiveBackend();
+        })
+        .catch(() =>
+          showNotice('Não foi possível parar o agente agora. Verifique o servidor local.', 'error'),
+        )
+        .finally(() => setActionBusy(false));
+      return;
+    }
+
+    const chosenOp = operations.find((o) => o.id === confirmModal.operationId) ?? activeOperation;
+    if (chosenOp && chosenOp.source !== 'live-local') {
+      setActionBusy(false);
+      setConfirmModal(null);
+      showNotice(
+        `A operação "${chosenOp.ispName}" é um contexto isolado. Para executar no motor local, configure o .env para essa ISP ou selecione a operação conectada ao motor local.`,
+        'info',
+      );
+      return;
+    }
+
+    if (!bridgeConnected) {
+      setActionBusy(false);
+      setConfirmModal(null);
+      showNotice('Conecte ao servidor local (porta 8787) para iniciar a execução real.', 'error');
+      return;
+    }
+
+    if (chosenOp) setActiveOperationId(chosenOp.id);
+
+    if (confirmModal.kind === 'start-force') {
+      void bridgeStartForce(effectiveBridgeUrl, {
+        ...confirmModal.opts,
+        switchFromDaemon: daemon.running,
+      })
+        .then((res) => {
+          if (res.force) setForceState(res.force);
+          showNotice(
+            res.output || `Execução iniciada em ${chosenOp ? formatExecutableOperationLabel(chosenOp.ispName) : 'operação'}.`,
+            res.ok ? 'success' : 'error',
+          );
+          setConfirmModal(null);
+          void refreshLiveBackend();
+        })
+        .catch(() =>
+          showNotice('Não foi possível iniciar a rodada. Verifique o túnel SSH e o servidor local.', 'error'),
+        )
+        .finally(() => setActionBusy(false));
+      return;
+    }
+
+    void bridgeStartDaemon(effectiveBridgeUrl, {
+      workers: confirmModal.workers,
+      retryOffline: confirmModal.retryOffline,
+      dryRun: config.dryRun,
+      switchFromForce: forceState.running,
+    })
+      .then((res) => {
+        showNotice(
+          res.output || `Automação contínua iniciada (${confirmModal.workers} workers).`,
+          res.ok ? 'success' : 'error',
+        );
+        setConfirmModal(null);
+        void refreshLiveBackend();
+      })
+      .catch(() =>
+        showNotice('Não foi possível iniciar a automação contínua.', 'error'),
+      )
+      .finally(() => setActionBusy(false));
+  }, [
+    activeOperation,
+    bridgeConnected,
+    config.dryRun,
+    confirmModal,
+    daemon.running,
+    effectiveBridgeUrl,
+    forceState.running,
+    operations,
+    refreshLiveBackend,
+    showNotice,
+  ]);
+
+  const handleCreateOperation = useCallback(
+    (payload: { ispName: string; acsHost: string; tr069Url: string; sheetUrl: string }) => {
+      const rec = createOperationRecord({
+        ispName: payload.ispName,
+        acsHost: payload.acsHost,
+        tr069Url: payload.tr069Url,
+        sheetUrl: payload.sheetUrl,
+        source: 'isolated',
+        clients: [],
+        events: [],
+        acsStats: null,
+      });
+      setOperations((prev) => [rec, ...prev]);
+      setActiveOperationId(rec.id);
+      setSelectedClientId(null);
+      showNotice(
+        `${formatExecutableOperationLabel(rec.ispName)} criada com base isolada. Importe a planilha CSV na aba Clientes para começar.`,
+        'success',
+      );
+    },
+    [showNotice],
+  );
+
+  const handleDeleteOperation = useCallback(
+    (id: string) => {
+      setOperations((prev) => {
+        const next = prev.filter((o) => o.id !== id);
+        if (activeOperationId === id && next[0]) {
+          setActiveOperationId(next[0].id);
+        }
+        return next;
+      });
+      showNotice('Operação removida da lista local.', 'info');
+    },
+    [activeOperationId, showNotice],
+  );
+
+  const handleExportOperationReport = useCallback(
+    (op: OperationRecord) => {
+      if (op.source === 'live-local' && bridgeConnected) {
+        window.open(bridgeExportForceReportUrl(effectiveBridgeUrl), '_blank', 'noopener');
+        showNotice(`Relatório da operação (${op.ispName}) baixado.`, 'success');
+        return;
+      }
+      exportFilteredClientsCsv(op.clients, 'relatorio-completo', op.slug);
+      showNotice(`Relatório CSV da operação (${op.ispName}) exportado.`, 'success');
+    },
+    [bridgeConnected, effectiveBridgeUrl, showNotice],
+  );
+
+  const handleExportUpAcs = useCallback(() => {
+    if (!activeOperation) return;
+    if (isViewingLiveOp && bridgeConnected) {
+      window.open(bridgeExportUpAcsUrl(effectiveBridgeUrl), '_blank', 'noopener');
+      showNotice(`Lista UP no ACS (${activeOperation.ispName}) baixada.`, 'success');
+      return;
+    }
+    const okOnly = currentClients.filter(
+      (c) => c.agent_status === 'OK' || c.agent_status === 'JA_NO_ACS',
+    );
+    exportFilteredClientsCsv(okOnly, 'ativos-acs', activeOperation.slug);
+    showNotice(`Lista UP no ACS (${activeOperation.ispName}) exportada.`, 'success');
+  }, [activeOperation, bridgeConnected, currentClients, effectiveBridgeUrl, isViewingLiveOp, showNotice]);
 
   const handleImportCsv = useCallback(
     (csvText: string) => {
-      if (bridgeConnected) {
+      if (isViewingLiveOp && bridgeConnected) {
         void bridgeSyncSheet(effectiveBridgeUrl, { csvText })
           .then((res) => {
-            showNotice(`Planilha sincronizada no SQLite: ${res.inserted ?? 0} novo(s), ${res.updated ?? 0} atualizado(s).`);
+            showNotice(
+              `Planilha sincronizada: ${res.inserted ?? 0} novo(s) e ${res.updated ?? 0} atualizado(s).`,
+              'success',
+            );
             void refreshLiveBackend();
           })
-          .catch(() => showNotice('Erro ao importar planilha para o backend local.'));
+          .catch(() => showNotice('Erro ao importar planilha CSV.', 'error'));
         return;
       }
       const rawRows = parseClientSheetCsv(csvText);
-      const now = nowIsoUtc();
-      const result = mergeSheetRows(clients, rawRows, now);
-      setClients(result.clients);
-      setDaemon((prev) => ({ ...prev, lastSyncAt: now }));
-      appendEvent(
-        'SYSTEM',
-        'SYNC',
-        `Planilha importada: ${result.inserted} novo(s) e ${result.updated} atualizado(s).`,
-      );
+      const res = mergeSheetRows(currentClients, rawRows, nowIsoUtc());
+      if (activeOperation) {
+        setOperations((prev) =>
+          prev.map((o) =>
+            o.id === activeOperation.id
+              ? {
+                  ...o,
+                  clients: res.clients,
+                  summary: computeOperationSummary(res.clients, o.acsStats),
+                }
+              : o,
+          ),
+        );
+      }
       showNotice(
-        `Planilha importada: ${result.inserted} novo(s), ${result.updated} atualizado(s).`,
+        `Planilha importada na operação isolada: ${res.inserted} novo(s), ${res.updated} atualizado(s).`,
+        'success',
       );
     },
-    [appendEvent, bridgeConnected, clients, effectiveBridgeUrl, refreshLiveBackend, showNotice],
+    [activeOperation, bridgeConnected, currentClients, effectiveBridgeUrl, isViewingLiveOp, refreshLiveBackend, showNotice],
   );
 
   const handleExportCsv = useCallback(() => {
-    if (bridgeConnected) {
+    if (isViewingLiveOp && bridgeConnected) {
       window.open(bridgeExportUrl(effectiveBridgeUrl), '_blank', 'noopener');
-      showNotice('Exportando relatório atualizado do SQLite.');
+      showNotice('Download da planilha da operação iniciado.', 'success');
       return;
     }
-    const csv = exportReportCsv(clients);
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const csv = exportReportCsv(currentClients);
+    const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'relatorio_clientes_isp.csv';
-    link.click();
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `tr-up-${activeOperation?.slug || 'operacao'}-clientes.csv`;
+    a.click();
     URL.revokeObjectURL(url);
-    showNotice('Planilha de relatório baixada com sucesso.');
-  }, [bridgeConnected, clients, effectiveBridgeUrl, showNotice]);
+  }, [activeOperation?.slug, bridgeConnected, currentClients, effectiveBridgeUrl, isViewingLiveOp, showNotice]);
 
-  const handleUpdateClientStatus = useCallback(
-    (clientId: number, status: AgentStatus, acsStatus?: string) => {
-      if (bridgeConnected) {
-        void bridgeUpdateStatus(effectiveBridgeUrl, clientId, status, acsStatus)
-          .then(() => {
-            showNotice(`Situação atualizada no backend para ${status}.`);
+  const handleRunSingleClient = useCallback(
+    (target: ClientTask) => {
+      if (isViewingLiveOp && bridgeConnected) {
+        void bridgeRunClient(effectiveBridgeUrl, target.client_name)
+          .then((res) => {
+            showNotice(res.message || `Tentativa iniciada para ${target.client_name}.`, 'success');
             void refreshLiveBackend();
           })
-          .catch(() => showNotice('Erro ao atualizar status no backend.'));
+          .catch(() => showNotice('Não foi possível iniciar o cliente agora.', 'error'));
         return;
       }
-      const now = nowIsoUtc();
-      const target = clients.find((c) => c.id === clientId);
-      if (!target) return;
-      const statusLabel = STATUS_META[status]?.label ?? status;
-      setClients((prev) =>
-        prev.map((c) =>
-          c.id === clientId
-            ? {
-                ...c,
-                agent_status: status,
-                acs_status: acsStatus !== undefined ? acsStatus : c.acs_status,
-                last_error: status === 'OK' || status === 'PENDING' ? '' : c.last_error,
-                updated_at: now,
-              }
-            : c,
-        ),
-      );
-      appendEvent(
-        target.client_name,
-        status,
-        `Situação alterada manualmente para "${statusLabel}".`,
-      );
-      showNotice(`${target.client_name}: atualizado para "${statusLabel}".`);
+      const { updated } = simulateClientProcessing(target, config, nowIsoUtc());
+      if (activeOperation) {
+        setOperations((prev) =>
+          prev.map((o) => {
+            if (o.id !== activeOperation.id) return o;
+            const nextClients = o.clients.map((c) => (c.id === target.id ? updated : c));
+            return {
+              ...o,
+              clients: nextClients,
+              summary: computeOperationSummary(nextClients, o.acsStats),
+            };
+          }),
+        );
+      }
+      showNotice(`${target.client_name} atualizado para ${STATUS_META[updated.agent_status]?.label ?? updated.agent_status}.`, 'info');
     },
-    [appendEvent, bridgeConnected, clients, effectiveBridgeUrl, refreshLiveBackend, showNotice],
+    [activeOperation, bridgeConnected, config, effectiveBridgeUrl, isViewingLiveOp, refreshLiveBackend, showNotice],
   );
 
-  const handleUpdateClientNote = useCallback(
-    (clientId: number, note: string) => {
-      if (bridgeConnected) {
-        void bridgeUpdateNote(effectiveBridgeUrl, clientId, note)
-          .then(() => {
-            showNotice('Anotação salva no backend.');
-            void refreshLiveBackend();
-          })
-          .catch(() => showNotice('Erro ao salvar anotação no backend.'));
-        return;
-      }
-      const now = nowIsoUtc();
-      setClients((prev) =>
-        prev.map((c) =>
-          c.id === clientId ? { ...c, sheet_note: note, updated_at: now } : c,
-        ),
-      );
-      showNotice('Anotação do cliente salva.');
-    },
-    [bridgeConnected, effectiveBridgeUrl, refreshLiveBackend, showNotice],
-  );
+  const handleVerifyAcsSweep = useCallback(() => {
+    if (!isViewingLiveOp || !bridgeConnected) {
+      showNotice('Selecione a operação ligada ao motor local para confirmar no ACS.', 'info');
+      return;
+    }
+    void bridgeVerifyAcs(effectiveBridgeUrl)
+      .then((res) => {
+        showNotice(res.message || 'Confirmação no ACS iniciada.', 'success');
+        void refreshLiveBackend();
+      })
+      .catch(() => showNotice('Erro ao iniciar a confirmação no ACS.', 'error'));
+  }, [bridgeConnected, effectiveBridgeUrl, isViewingLiveOp, refreshLiveBackend, showNotice]);
 
   const handleSaveConfig = useCallback(
     (next: AgentConfigState) => {
@@ -726,559 +705,520 @@ export default function App() {
       if (bridgeConnected) {
         void bridgeSaveConfig(effectiveBridgeUrl, next)
           .then(() => {
-            showNotice('Configurações salvas no .env do agente local.');
+            showNotice('Configurações salvas com sucesso.', 'success');
             void refreshLiveBackend();
           })
-          .catch(() => showNotice('Configurações salvas localmente; falha ao gravar no backend.'));
+          .catch(() => showNotice('Erro ao salvar configurações.', 'error'));
         return;
       }
-      showNotice('Configurações salvas com sucesso.');
+      showNotice('Configurações salvas neste navegador.', 'success');
     },
     [bridgeConnected, effectiveBridgeUrl, refreshLiveBackend, showNotice],
   );
 
-  const handleResetDemoData = useCallback(() => {
-    setClients(SEED_CLIENTS);
-    setEvents(SEED_EVENTS);
-    setConfig(DEFAULT_CONFIG);
-    setDaemon(INITIAL_DAEMON);
-    setSelectedClientId(null);
-    showNotice('Dados de exemplo restaurados.');
-  }, [showNotice]);
-
-  const toggleGroup = (groupId: NavGroup['id']) => {
-    setOpenGroups((prev) => ({ ...prev, [groupId]: !prev[groupId] }));
-  };
-
-  const toggleSidebarPin = useCallback(() => {
-    setSidebarPinned((prev) => {
-      const next = !prev;
-      showNotice(
-        next
-          ? 'Menu lateral fixado aberto.'
-          : 'Menu automático ativado: passe o mouse sobre a barra lateral para abrir.',
-      );
-      return next;
-    });
-  }, [showNotice]);
-
-  const selectedClient = useMemo(
-    () => clients.find((c) => c.id === selectedClientId) ?? null,
-    [clients, selectedClientId],
+  const handleUpdateClientStatus = useCallback(
+    (clientId: number, status: AgentStatus, acsStatus?: string) => {
+      if (isViewingLiveOp && bridgeConnected) {
+        void bridgeUpdateStatus(effectiveBridgeUrl, clientId, status, acsStatus)
+          .then(() => {
+            showNotice('Status do cliente atualizado.', 'success');
+            void refreshLiveBackend();
+          })
+          .catch(() => showNotice('Erro ao atualizar status.', 'error'));
+        return;
+      }
+      if (activeOperation) {
+        setOperations((prev) =>
+          prev.map((o) =>
+            o.id === activeOperation.id
+              ? {
+                  ...o,
+                  clients: o.clients.map((c) =>
+                    c.id === clientId ? { ...c, agent_status: status } : c,
+                  ),
+                }
+              : o,
+          ),
+        );
+      }
+    },
+    [activeOperation, bridgeConnected, effectiveBridgeUrl, isViewingLiveOp, refreshLiveBackend, showNotice],
   );
 
-  const summary = useMemo(() => computeQueueSummary(clients), [clients]);
-  const currentNav = ALL_NAV_ITEMS.find((n) => n.id === activeTab) ?? ALL_NAV_ITEMS[0];
+  const handleUpdateClientNote = useCallback(
+    (clientId: number, note: string) => {
+      if (isViewingLiveOp && bridgeConnected) {
+        void bridgeUpdateNote(effectiveBridgeUrl, clientId, note)
+          .then(() => {
+            showNotice('Observação salva.', 'success');
+            void refreshLiveBackend();
+          })
+          .catch(() => showNotice('Erro ao salvar observação.', 'error'));
+        return;
+      }
+      if (activeOperation) {
+        setOperations((prev) =>
+          prev.map((o) =>
+            o.id === activeOperation.id
+              ? {
+                  ...o,
+                  clients: o.clients.map((c) =>
+                    c.id === clientId ? { ...c, sheet_note: note } : c,
+                  ),
+                }
+              : o,
+          ),
+        );
+      }
+    },
+    [activeOperation, bridgeConnected, effectiveBridgeUrl, isViewingLiveOp, refreshLiveBackend, showNotice],
+  );
 
   if (!session) {
     return (
       <LoginView
         theme={theme}
         onToggleTheme={toggleTheme}
-        onAuthenticated={handleAuthenticated}
+        onAuthenticated={(s) => {
+          persistSession(s);
+          setSession(s);
+          setActiveSection('overview');
+        }}
       />
     );
   }
 
-  const renderNavLinks = (expanded: boolean, onSelect?: () => void) => {
-    if (!expanded) {
-      return (
-        <nav
-          className="flex-1 px-2.5 py-4 flex flex-col items-center gap-1.5 overflow-y-auto"
-          aria-label="Navegação principal"
-        >
-          {ALL_NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  setActiveTab(item.id);
-                  onSelect?.();
-                }}
-                aria-current={active ? 'page' : undefined}
-                aria-label={item.label}
-                title={item.label}
-                className={`w-11 h-10 flex items-center justify-center rounded-lg transition-colors cursor-pointer ${
-                  active
-                    ? 'bg-[#1B4332] text-[#F5F2EB]'
-                    : 'text-[#9CA39E] hover:bg-[#1F2522] hover:text-[#F5F2EB]'
-                }`}
-              >
-                <Icon
-                  className={`h-[18px] w-[18px] shrink-0 ${
-                    active ? 'text-[#52B788]' : ''
-                  }`}
-                  aria-hidden="true"
-                />
-              </button>
-            );
-          })}
-        </nav>
-      );
-    }
+  const mapLegacyTab = (tab: ActiveTab) => {
+    if (tab === 'events') setActiveSection('reports');
+    else setActiveSection(tab);
+  };
 
-    return (
-      <nav
-        className="flex-1 px-3 py-4 space-y-5 overflow-y-auto"
-        aria-label="Navegação principal"
+  const confirmTargetOp =
+    confirmModal && confirmModal.kind !== 'stop-active'
+      ? operations.find((o) => o.id === confirmModal.operationId) ?? activeOperation
+      : activeOperation;
+
+  return (
+    <div className="min-h-screen flex bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+      {/* AJUSTE 1: Auto-Collapsing Sidebar Navigation */}
+      <SidebarNav
+        activeSection={activeSection}
+        onSelectSection={(sec) => {
+          setActiveSection(sec);
+          if (sec === 'queue') setQueueFilter('all');
+        }}
+        pinned={sidebarPinned}
+        onTogglePin={() => setSidebarPinned((v) => !v)}
+        mobileOpen={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
+        anyRunning={anyRunning}
+        clientsCount={currentClients.length}
+        blockersCount={blockersCount}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        onSignOut={() => {
+          clearStoredSession();
+          setSession(null);
+        }}
+      />
+
+      {/* Main Content Shell (smoothly reserves rail width without abrupt shifts) */}
+      <div
+        className={`flex-1 min-w-0 flex flex-col transition-[padding-left] duration-200 ease-out ${
+          sidebarPinned ? 'lg:pl-64' : 'lg:pl-[72px]'
+        }`}
       >
-        {NAV_GROUPS.map((group) => {
-          const isOpen = openGroups[group.id];
-          return (
-            <div key={group.id} className="space-y-1">
+        {/* Lean Top Header — ISP Name ONLY Highlighted During Active Execution! */}
+        <header className="sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm border-b border-slate-200 dark:border-slate-800">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              {/* Mobile Overlay Trigger */}
               <button
                 type="button"
-                onClick={() => toggleGroup(group.id)}
-                aria-expanded={isOpen}
-                className="w-full px-2.5 py-1 flex items-center justify-between text-[11px] font-semibold tracking-wider uppercase text-[#7A847E] hover:text-[#D4CEC2] transition-colors cursor-pointer"
+                onClick={() => setMobileMenuOpen(true)}
+                aria-label="Abrir menu de navegação"
+                className="lg:hidden p-2 -ml-1 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl cursor-pointer"
               >
-                <span className="truncate">{group.label}</span>
-                {isOpen ? (
-                  <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                ) : (
-                  <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                )}
+                <Menu className="h-5 w-5" />
               </button>
 
-              {isOpen && (
-                <div className="space-y-0.5">
-                  {group.items.map((item) => {
-                    const Icon = item.icon;
-                    const active = activeTab === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => {
-                          setActiveTab(item.id);
-                          onSelect?.();
-                        }}
-                        aria-current={active ? 'page' : undefined}
-                        className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 text-[13px] font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
-                          active
-                            ? 'bg-[#1B4332] text-[#F5F2EB]'
-                            : 'text-[#B7BEB9] hover:bg-[#1F2522] hover:text-[#F5F2EB]'
-                        }`}
-                      >
-                        <span className="inline-flex items-center gap-2.5 min-w-0">
-                          <Icon
-                            className={`h-4 w-4 shrink-0 ${
-                              active ? 'text-[#52B788]' : 'text-[#7A847E]'
-                            }`}
-                            aria-hidden="true"
-                          />
-                          <span className="truncate">{item.label}</span>
-                        </span>
-                        {item.id === 'queue' && (
-                          <span
-                            className={`font-mono text-xs tabular-nums shrink-0 ${
-                              active ? 'text-[#A7F3D0]' : 'text-[#7A847E]'
+              <div className="lg:hidden">
+                <BrandMark compact />
+              </div>
+
+              {/* Dynamic Execution Spotlight vs Neutral Operation Selector */}
+              {runningOperation ? (
+                <div className="flex items-center gap-2.5 flex-wrap min-w-0">
+                  <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/70 border border-emerald-200 dark:border-emerald-800 text-xs sm:text-sm font-bold text-emerald-900 dark:text-emerald-200 min-w-0">
+                    <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+                    <span className="truncate">
+                      {formatExecutableOperationLabel(runningOperation.ispName)}
+                    </span>
+                  </span>
+                  <span className="hidden md:inline-flex items-center px-2.5 py-1 text-xs font-semibold rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 tabular-nums">
+                    Rodando · {runningOperation.summary.confirmed}/{runningOperation.summary.totalBase} ({runningPct}%)
+                  </span>
+                </div>
+              ) : (
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setOpPickerOpen((v) => !v)}
+                    aria-expanded={opPickerOpen}
+                    aria-haspopup="listbox"
+                    className="inline-flex items-center gap-2 px-3 py-2 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 rounded-xl border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer"
+                  >
+                    <span className="h-2 w-2 rounded-full bg-slate-400 shrink-0" />
+                    <span>Operação parada</span>
+                    <span className="text-slate-400 hidden sm:inline">·</span>
+                    <span className="text-slate-600 dark:text-slate-300 font-medium hidden sm:inline">
+                      Escolher operação
+                    </span>
+                    <ChevronDown className="h-4 w-4 text-slate-500 shrink-0" />
+                  </button>
+
+                  {opPickerOpen && (
+                    <div
+                      role="listbox"
+                      aria-label="Selecionar operação"
+                      className="absolute left-0 mt-2 w-80 max-w-[85vw] rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl p-2 z-50 space-y-1"
+                    >
+                      <p className="px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                        Operações recentes
+                      </p>
+                      {operations.map((op) => {
+                        const selected = op.id === activeOperation?.id;
+                        return (
+                          <button
+                            key={op.id}
+                            type="button"
+                            role="option"
+                            aria-selected={selected}
+                            onClick={() => {
+                              setActiveOperationId(op.id);
+                              setSelectedClientId(null);
+                              setOpPickerOpen(false);
+                              showNotice(`Contexto alterado para ${formatExecutableOperationLabel(op.ispName)}.`, 'info');
+                            }}
+                            className={`w-full px-3 py-2.5 rounded-xl text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                              selected
+                                ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-900 dark:text-emerald-200'
+                                : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200'
                             }`}
                           >
-                            {summary.total}
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold truncate">
+                                {formatExecutableOperationLabel(op.ispName)}
+                              </p>
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                                {op.summary.confirmed}/{op.summary.totalBase} confirmados
+                              </p>
+                            </div>
+                            {selected && (
+                              <span className="text-[10px] font-bold uppercase text-emerald-700 dark:text-emerald-400 shrink-0">
+                                Ativa
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                      <div className="pt-1 mt-1 border-t border-slate-100 dark:border-slate-800">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpPickerOpen(false);
+                            setActiveSection('operation');
+                          }}
+                          className="w-full px-3 py-2 rounded-xl text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 flex items-center gap-2 cursor-pointer"
+                        >
+                          <FolderPlus className="h-4 w-4" />
+                          <span>Nova operação / gerenciar histórico</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
-          );
-        })}
-      </nav>
-    );
-  };
 
-  const renderSidebarFooter = (expanded: boolean) => {
-    return (
-      <div
-        className={`border-t border-[#232926] shrink-0 space-y-2.5 ${
-          expanded ? 'p-3.5' : 'p-2.5'
-        }`}
-      >
-        <button
-          type="button"
-          onClick={toggleTheme}
-          aria-label={theme === 'dark' ? 'Alternar para tema claro' : 'Alternar para tema escuro'}
-          title={theme === 'dark' ? 'Tema claro (Soft Sand)' : 'Tema escuro (Fake Black)'}
-          className={`h-10 flex items-center text-xs font-medium text-[#E8E2D5] bg-[#1B1F1D] hover:bg-[#232926] border border-[#2C3330] rounded-lg transition-colors cursor-pointer ${
-            expanded ? 'w-full justify-between gap-2 px-3' : 'w-11 mx-auto justify-center'
-          }`}
-        >
-          <span className="inline-flex items-center gap-2 min-w-0">
-            {theme === 'dark' ? (
-              <Sun className="h-4 w-4 text-amber-400 shrink-0" aria-hidden="true" />
-            ) : (
-              <Moon className="h-4 w-4 text-[#D4CEC2] shrink-0" aria-hidden="true" />
-            )}
-            {expanded && (
-              <span className="whitespace-nowrap">
-                {theme === 'dark' ? 'Tema claro' : 'Tema escuro'}
-              </span>
-            )}
-          </span>
-          {expanded && (
-            <span className="text-[11px] text-[#8C948F] whitespace-nowrap">
-              {theme === 'dark' ? 'Fake Black' : 'Soft Sand'}
-            </span>
-          )}
-        </button>
-
-        <div
-          className={`flex items-center pt-2 border-t border-[#232926] ${
-            expanded ? 'justify-between gap-2' : 'justify-center'
-          }`}
-        >
-          {expanded && (
-            <div className="min-w-0">
-              <p className="text-xs font-medium text-[#F5F2EB] truncate">
-                {session.user.name}
-              </p>
-              <p className="text-[11px] text-[#8C948F] truncate" title={session.user.email}>
-                {session.user.email}
-              </p>
-            </div>
-          )}
-          <button
-            type="button"
-            onClick={handleSignOut}
-            aria-label="Sair da conta"
-            title={`Sair (${session.user.email})`}
-            className={`h-10 flex items-center justify-center text-[#8C948F] hover:text-rose-400 hover:bg-[#1F2522] rounded-lg transition-colors shrink-0 cursor-pointer ${
-              expanded ? 'w-9' : 'w-11'
-            }`}
-          >
-            <LogOut className="h-4 w-4" aria-hidden="true" />
-          </button>
-        </div>
-      </div>
-    );
-  };
-
-  return (
-    <div className="min-h-screen bg-[#F5F2EB] dark:bg-[#141716] text-[#141716] dark:text-[#F2EFE9] flex">
-      {/* Automatic Hover-Expand Desktop Sidebar (Fake Black Signature Rail) */}
-      <aside
-        data-sidebar-expanded={sidebarExpanded ? 'true' : 'false'}
-        onMouseEnter={handleSidebarEnter}
-        onMouseLeave={handleSidebarLeave}
-        onFocus={handleSidebarEnter}
-        onBlur={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-            setSidebarHovered(false);
-          }
-        }}
-        className={`hidden lg:flex lg:flex-col fixed inset-y-0 left-0 z-40 bg-[#141716] dark:bg-[#101312] border-r border-[#232926] transition-[width,box-shadow] duration-200 ease-out overflow-hidden ${
-          sidebarExpanded
-            ? `w-[264px] ${!sidebarPinned ? 'shadow-[12px_0_36px_rgba(20,23,22,0.28)]' : ''}`
-            : 'w-[72px]'
-        }`}
-      >
-        <div
-          className={`h-15 flex items-center border-b border-[#232926] shrink-0 ${
-            sidebarExpanded ? 'justify-between px-4' : 'justify-center px-2'
-          }`}
-        >
-          <a
-            href="#top"
-            onClick={(e) => {
-              e.preventDefault();
-              setActiveTab('overview');
-            }}
-            aria-label="FlashMacro Jr — Início"
-            className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#52B788] rounded-lg"
-          >
-            <BrandMark compact={!sidebarExpanded} inverted />
-          </a>
-
-          {sidebarExpanded && (
-            <button
-              type="button"
-              onClick={toggleSidebarPin}
-              aria-label={
-                sidebarPinned
-                  ? 'Desafixar menu (modo automático ao passar o mouse)'
-                  : 'Fixar menu lateral aberto'
-              }
-              title={
-                sidebarPinned
-                  ? 'Voltar para recolhimento automático'
-                  : 'Fixar menu aberto'
-              }
-              className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-                sidebarPinned
-                  ? 'text-[#52B788] bg-[#1B4332]/60 hover:bg-[#1B4332]'
-                  : 'text-[#8C948F] hover:text-[#F5F2EB] hover:bg-[#1F2522]'
-              }`}
-            >
-              {sidebarPinned ? (
-                <PinOff className="h-4 w-4" aria-hidden="true" />
-              ) : (
-                <Pin className="h-4 w-4" aria-hidden="true" />
-              )}
-            </button>
-          )}
-        </div>
-
-        {renderNavLinks(sidebarExpanded)}
-        {renderSidebarFooter(sidebarExpanded)}
-      </aside>
-
-      {/* Mobile Sidebar Drawer */}
-      {mobileNavOpen && (
-        <div
-          className="fixed inset-0 z-50 lg:hidden flex"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Menu de navegação"
-        >
-          <div
-            className="fixed inset-0 bg-[#141716]/65 backdrop-blur-[1px]"
-            onClick={() => setMobileNavOpen(false)}
-            aria-hidden="true"
-          />
-          <aside className="relative z-10 w-68 max-w-[84vw] bg-[#141716] h-full border-r border-[#232926] flex flex-col">
-            <div className="h-15 px-4 flex items-center justify-between border-b border-[#232926]">
-              <BrandMark inverted />
+            {/* Large Clear Portuguese Action Buttons */}
+            <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
-                onClick={() => setMobileNavOpen(false)}
-                aria-label="Fechar menu"
-                className="p-2 text-[#9CA39E] hover:text-[#F5F2EB] rounded-lg cursor-pointer"
+                onClick={handleHeaderStartStop}
+                className={`inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-xl transition-colors cursor-pointer ${
+                  anyRunning
+                    ? 'bg-red-600 hover:bg-red-700 text-white'
+                    : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                }`}
               >
-                <X className="h-5 w-5" aria-hidden="true" />
+                {anyRunning ? (
+                  <>
+                    <Square className="h-4 w-4" />
+                    <span>Parar</span>
+                  </>
+                ) : (
+                  <>
+                    <Play className="h-4 w-4" />
+                    <span>Iniciar</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleRefreshAcsSync}
+                disabled={acsSyncing}
+                className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-50 rounded-xl transition-colors cursor-pointer"
+              >
+                <RefreshCw className={`h-4 w-4 ${acsSyncing ? 'animate-spin' : ''}`} />
+                <span>{acsSyncing ? 'Atualizando...' : 'Atualizar'}</span>
               </button>
             </div>
-            {renderNavLinks(true, () => setMobileNavOpen(false))}
-            {renderSidebarFooter(true)}
-          </aside>
-        </div>
-      )}
-
-      {/* Main Content Area (smoothly reserves rail width without hover jitter) */}
-      <div
-        className={`flex-1 min-w-0 flex flex-col transition-[padding-left] duration-200 ease-out ${
-          sidebarPinned ? 'lg:pl-[264px]' : 'lg:pl-[72px]'
-        }`}
-      >
-        {/* Top Bar: Breadcrumb + Premium Cmd+K Trigger + Max 2 Clean Actions */}
-        <header className="h-15 bg-[#FCFBF8]/95 dark:bg-[#1B1F1D]/95 backdrop-blur-sm border-b border-[#DDD6C7] dark:border-[#2C3330] sticky top-0 z-30 px-4 sm:px-6 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={() => setMobileNavOpen(true)}
-              aria-label="Abrir menu de navegação"
-              className="lg:hidden p-2 -ml-2 text-[#57534E] dark:text-[#B7BEB9] hover:text-[#141716] dark:hover:text-[#F5F2EB] hover:bg-[#ECE7DC] dark:hover:bg-[#232926] rounded-lg cursor-pointer"
-            >
-              <Menu className="h-5 w-5" aria-hidden="true" />
-            </button>
-
-            <nav aria-label="Localização atual" className="flex items-center gap-2 text-sm min-w-0">
-              <span className="text-[#6B665D] dark:text-[#8C948F] hidden sm:inline whitespace-nowrap">
-                FlashMacro Jr
-              </span>
-              <span className="text-[#C7BFAF] dark:text-[#3A423E] hidden sm:inline" aria-hidden="true">
-                /
-              </span>
-              <h1 className="font-semibold text-[#141716] dark:text-[#F5F2EB] truncate whitespace-nowrap">
-                {currentNav.breadcrumb}
-              </h1>
-            </nav>
-          </div>
-
-          <div className="flex items-center gap-2.5 shrink-0">
-            <span
-              className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-full border whitespace-nowrap ${
-                bridgeConnected
-                  ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
-                  : 'bg-[#ECE7DC] dark:bg-[#232926] text-[#57534E] dark:text-[#9CA39E] border-[#DDD6C7] dark:border-[#343C38]'
-              }`}
-            >
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  bridgeConnected ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'
-                }`}
-                aria-hidden="true"
-              />
-              {bridgeConnected ? 'API Local Ao Vivo' : isSupabaseConfigured() ? 'Supabase Cloud' : 'Preview Local'}
-            </span>
-            <span
-              title="CPEs encontradas no ACS (leitura direta) + CPEs confirmadas pela macro"
-              className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-mono tabular-nums rounded-full border border-[#DDD6C7] dark:border-[#343C38] bg-[#F5F2EB] dark:bg-[#141716] text-[#141716] dark:text-[#E7E3DA] whitespace-nowrap"
-            >
-              <span>ACS: {acsStats?.totalCpes ?? '—'}</span>
-              <span className="text-[#9CA39E]">·</span>
-              <span className="text-[#15803D] dark:text-emerald-400">Macro: {summary.completed}</span>
-            </span>
-            {/* Premium Quick Search / Command Palette Trigger */}
-            <button
-              type="button"
-              onClick={() => setCommandOpen(true)}
-              aria-label="Abrir busca rápida e comandos (Ctrl+K)"
-              className="hidden md:inline-flex items-center gap-2.5 px-3 py-1.5 text-xs text-[#6B665D] dark:text-[#9CA39E] bg-[#F5F2EB] dark:bg-[#141716] hover:bg-[#ECE7DC] dark:hover:bg-[#232926] border border-[#DDD6C7] dark:border-[#2C3330] rounded-lg transition-colors cursor-pointer"
-            >
-              <Search className="h-3.5 w-3.5 text-[#1B4332] dark:text-[#52B788]" aria-hidden="true" />
-              <span>Busca rápida…</span>
-              <kbd className="font-mono text-[10px] px-1.5 py-0.5 bg-[#FCFBF8] dark:bg-[#1B1F1D] border border-[#DDD6C7] dark:border-[#2C3330] rounded text-[#57534E] dark:text-[#B7BEB9]">
-                ⌘K
-              </kbd>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setSyncModalOpen(true)}
-              className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#141716] dark:text-[#F2EFE9] bg-[#FCFBF8] dark:bg-[#232926] border border-[#DDD6C7] dark:border-[#343C38] rounded-lg hover:bg-[#ECE7DC] dark:hover:bg-[#2C3330] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Upload className="h-3.5 w-3.5 text-[#57534E] dark:text-[#B7BEB9]" aria-hidden="true" />
-              <span>Importar planilha</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleToggleDaemon}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                daemon.running
-                  ? 'bg-[#B91C1C] text-white hover:bg-red-800 dark:bg-rose-600 dark:hover:bg-rose-500'
-                  : 'bg-[#1B4332] text-[#F5F2EB] hover:bg-[#143326] dark:bg-[#2D6A4F] dark:hover:bg-[#40916C]'
-              }`}
-            >
-              {daemon.running ? (
-                <>
-                  <Square className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Parar automação</span>
-                </>
-              ) : (
-                <>
-                  <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Iniciar automação</span>
-                </>
-              )}
-            </button>
           </div>
         </header>
 
-        {/* Action Feedback Banner */}
+        {/* Immediate Feedback Banner */}
         {notice && (
-          <div
-            role="status"
-            aria-live="polite"
-            className="bg-[#1B4332] dark:bg-[#1B4332] text-[#F5F2EB] border-b border-[#143326] px-4 sm:px-6 py-2.5 text-xs flex items-center justify-between gap-4"
-          >
-            <span>{notice}</span>
-            <button
-              type="button"
-              onClick={() => setNotice(null)}
-              aria-label="Dispensar aviso"
-              className="text-[#D8E8DF] hover:text-white cursor-pointer"
+          <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 pt-4">
+            <div
+              role="status"
+              className={`px-4 py-3 rounded-xl border text-sm font-medium flex items-center justify-between gap-3 ${
+                notice.tone === 'error'
+                  ? 'bg-red-50 text-red-900 border-red-200 dark:bg-red-950/60 dark:text-red-200 dark:border-red-800'
+                  : notice.tone === 'success'
+                    ? 'bg-emerald-50 text-emerald-900 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-200 dark:border-emerald-800'
+                    : 'bg-white text-slate-800 border-slate-200 dark:bg-slate-900 dark:text-slate-100 dark:border-slate-700'
+              }`}
             >
-              <X className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
+              <span>{notice.text}</span>
+              <button
+                type="button"
+                onClick={() => setNotice(null)}
+                aria-label="Fechar aviso"
+                className="p-1 opacity-70 hover:opacity-100 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
           </div>
         )}
 
-        <main className="flex-1 w-full max-w-[1320px] mx-auto px-4 sm:px-6 py-6">
-          {activeTab === 'overview' && (
-            <OverviewView
-              clients={clients}
-              events={events}
-              config={config}
-              daemon={daemon}
-              acsStats={acsStats}
-              acsSyncing={acsSyncing}
-              bridgeConnected={bridgeConnected}
-              onRefreshAcsSync={handleRefreshAcsSync}
-              onRunNextStep={handleRunNextStep}
-              onVerifyAcsSweep={handleVerifyAcsSweep}
-              onExportCsv={handleExportCsv}
-              onToggleDryRun={() =>
-                setConfig((prev) => ({ ...prev, dryRun: !prev.dryRun }))
-              }
-              onSelectClient={(c) => setSelectedClientId(c.id)}
-              onNavigate={setActiveTab}
-            />
-          )}
+        {/* Main Workspace */}
+        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6">
+          {initialLoading ? (
+            <div className="py-16 text-center space-y-2 text-sm text-slate-500">
+              <RefreshCw className="h-6 w-6 animate-spin text-emerald-600 mx-auto" />
+              <p>Carregando painel do TR.Up...</p>
+            </div>
+          ) : (
+            <>
+              {(activeSection === 'overview' || activeSection === 'blockers') && (
+                <OverviewView
+                  clients={currentClients}
+                  events={currentEvents}
+                  config={config}
+                  daemon={daemon}
+                  force={forceState}
+                  acsStats={currentAcsStats}
+                  acsSyncing={acsSyncing}
+                  bridgeConnected={bridgeConnected}
+                  bridgeUrl={effectiveBridgeUrl}
+                  operationSlug={activeOperation?.slug}
+                  isLiveOperation={isViewingLiveOp}
+                  focusBlockersOnly={activeSection === 'blockers'}
+                  onRefreshAcsSync={handleRefreshAcsSync}
+                  onStartForce={(opts) => openStartForceConfirm(opts)}
+                  onStopForce={() => setConfirmModal({ kind: 'stop-active', target: 'force' })}
+                  onStartDaemonQuick={() => openStartDaemonConfirm()}
+                  onStopDaemonQuick={() => setConfirmModal({ kind: 'stop-active', target: 'daemon' })}
+                  onOpenLogsSource={(src) => {
+                    setLogSource(src);
+                    setActiveSection('logs');
+                  }}
+                  onOpenQueueWithFilter={(f) => {
+                    setQueueFilter(f);
+                    setActiveSection('queue');
+                  }}
+                  onOpenSyncModal={() => setSyncModalOpen(true)}
+                  onExportUpAcs={handleExportUpAcs}
+                  onExportForceReport={() =>
+                    activeOperation && handleExportOperationReport(activeOperation)
+                  }
+                  onVerifyAcsSweep={handleVerifyAcsSweep}
+                  onSelectClient={(c) => setSelectedClientId(c.id)}
+                  onNavigate={mapLegacyTab}
+                />
+              )}
 
-          {activeTab === 'queue' && (
-            <QueueView
-              clients={clients}
-              onSelectClient={(c) => setSelectedClientId(c.id)}
-              onRunSingleClient={runSingleClient}
-              onOpenSyncModal={() => setSyncModalOpen(true)}
-              onExportCsv={handleExportCsv}
-              onVerifyAcsSweep={handleVerifyAcsSweep}
-            />
-          )}
+              {activeSection === 'operation' && (
+                <OperationsView
+                  operations={operations}
+                  activeOperationId={activeOperation?.id ?? ''}
+                  runningOperationId={runningOperation?.id ?? null}
+                  onSelectOperation={(id) => {
+                    setActiveOperationId(id);
+                    setSelectedClientId(null);
+                    setActiveSection('overview');
+                  }}
+                  onCreateOperation={handleCreateOperation}
+                  onDeleteOperation={handleDeleteOperation}
+                  onStartOperation={(id) =>
+                    openStartForceConfirm(
+                      {
+                        mode: 'multi',
+                        scope: 'non_ok',
+                        workers: Math.max(2, Math.min(config.maxWorkers || 4, 5)),
+                        strategies: {
+                          connReq7547: true,
+                          extendedPorts: true,
+                          extendedPasswords: true,
+                          nudgeIntelbras: true,
+                          multiContracts: true,
+                        },
+                      },
+                      id,
+                    )
+                  }
+                  onExportOperationReport={handleExportOperationReport}
+                />
+              )}
 
-          {activeTab === 'logs' && (
-            <LogsView
-              bridgeUrl={effectiveBridgeUrl}
-              bridgeConnected={bridgeConnected}
-              daemon={daemon}
-              acsStats={acsStats}
-              macroConfirmedCount={summary.completed}
-              macroAwaitingCount={summary.awaitingAcs}
-              acsSyncing={acsSyncing}
-              onRefreshAcsSync={handleRefreshAcsSync}
-            />
-          )}
+              {activeSection === 'queue' && (
+                <QueueView
+                  clients={currentClients}
+                  initialFilter={queueFilter}
+                  operationSlug={activeOperation?.slug}
+                  onSelectClient={(c) => setSelectedClientId(c.id)}
+                  onRunSingleClient={handleRunSingleClient}
+                  onOpenSyncModal={() => setSyncModalOpen(true)}
+                  onExportCsv={handleExportCsv}
+                  onVerifyAcsSweep={handleVerifyAcsSweep}
+                />
+              )}
 
-          {activeTab === 'events' && (
-            <EventsView
-              events={events}
-              clients={clients}
-              onSelectClient={(c) => setSelectedClientId(c.id)}
-              onClearEvents={() => {
-                setEvents([]);
-                showNotice('Histórico limpo.');
-              }}
-            />
-          )}
+              {activeSection === 'reports' && activeOperation && (
+                <div className="space-y-6">
+                  <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-4">
+                    <div className="space-y-1">
+                      <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+                        Relatórios da operação selecionada
+                      </h2>
+                      <p className="text-sm text-slate-600 dark:text-slate-400">
+                        Exportações geradas exclusivamente a partir dos dados de{' '}
+                        <strong className="text-slate-900 dark:text-white">
+                          {formatExecutableOperationLabel(activeOperation.ispName)}
+                        </strong>
+                        , sem nenhuma senha ou credencial.
+                      </p>
+                    </div>
 
-          {activeTab === 'config' && (
-            <ConfigView
-              config={config}
-              onSaveConfig={handleSaveConfig}
-              onResetDemoData={handleResetDemoData}
-            />
-          )}
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                      <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 space-y-3">
+                        <p className="text-sm font-bold text-slate-900 dark:text-white">
+                          Relatório de pendências (CSV)
+                        </p>
+                        <p className="text-xs text-slate-600 dark:text-slate-400">
+                          Lista cada cliente, modelo, grupo de bloqueio, evidência e ação necessária para enviar à ISP.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => handleExportOperationReport(activeOperation)}
+                          className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl cursor-pointer"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          <span>Baixar relatório</span>
+                        </button>
+                      </div>
 
-          {activeTab === 'instructions' && (
-            <InstructionsView onNavigate={setActiveTab} />
+                      <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 space-y-3">
+                        <p className="text-sm font-bold text-slate-900 dark:text-white">
+                          Clientes confirmados no ACS (CSV)
+                        </p>
+                        <p className="text-xs text-slate-600 dark:text-slate-400">
+                          Lista ordenada dos CPEs já confirmados no ACS ({summary.completed} na base) pronta para marcar OK na planilha.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={handleExportUpAcs}
+                          className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 rounded-xl cursor-pointer"
+                        >
+                          <FileSpreadsheet className="h-3.5 w-3.5" />
+                          <span>Baixar lista UP</span>
+                        </button>
+                      </div>
+
+                      <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 space-y-3">
+                        <p className="text-sm font-bold text-slate-900 dark:text-white">
+                          Detalhes técnicos e logs
+                        </p>
+                        <p className="text-xs text-slate-600 dark:text-slate-400">
+                          Inspecione os logs completos da execução com pílulas de status real do ACS.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setActiveSection('logs')}
+                          className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 rounded-xl cursor-pointer"
+                        >
+                          <Terminal className="h-3.5 w-3.5" />
+                          <span>Ver detalhes técnicos</span>
+                        </button>
+                      </div>
+                    </div>
+                  </section>
+                </div>
+              )}
+
+              {activeSection === 'logs' && (
+                <LogsView
+                  bridgeUrl={effectiveBridgeUrl}
+                  bridgeConnected={bridgeConnected}
+                  daemon={daemon}
+                  force={forceState}
+                  initialSource={logSource}
+                  acsStats={currentAcsStats}
+                  macroConfirmedCount={summary.completed}
+                  macroAwaitingCount={summary.awaitingAcs}
+                  acsSyncing={acsSyncing}
+                  onRefreshAcsSync={handleRefreshAcsSync}
+                />
+              )}
+
+              {activeSection === 'config' && (
+                <ConfigView
+                  config={config}
+                  onSaveConfig={handleSaveConfig}
+                  onResetDemoData={() => {
+                    setLiveClients(SEED_CLIENTS);
+                    setLiveEvents(SEED_EVENTS);
+                    showNotice('Dados de demonstração restaurados.', 'info');
+                  }}
+                />
+              )}
+
+              {activeSection === 'instructions' && <InstructionsView onNavigate={mapLegacyTab} />}
+            </>
           )}
         </main>
+
+        {/* Clean Neutral Footer */}
+        <footer className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 py-4 px-4 sm:px-6 text-xs text-slate-500 dark:text-slate-400">
+          <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
+            <span>
+              <strong className="text-slate-800 dark:text-slate-200">TR.Up</strong> — subida massiva de CPEs via TR-069
+            </span>
+            <span>Criado e operado por Fabricio Puga</span>
+          </div>
+        </footer>
       </div>
 
-      {/* Premium Quick Command Palette (Cmd/Ctrl+K) */}
-      <CommandPalette
-        open={commandOpen}
-        onClose={() => setCommandOpen(false)}
-        clients={clients}
-        daemonRunning={daemon.running}
-        awaitingCount={summary.awaitingAcs}
-        theme={theme}
-        sidebarPinned={sidebarPinned}
-        onNavigate={setActiveTab}
-        onSelectClient={(c) => setSelectedClientId(c.id)}
-        onToggleDaemon={handleToggleDaemon}
-        onRunNextStep={handleRunNextStep}
-        onVerifyAcsSweep={handleVerifyAcsSweep}
-        onOpenSyncModal={() => setSyncModalOpen(true)}
-        onExportCsv={handleExportCsv}
-        onToggleTheme={toggleTheme}
-        onToggleSidebarPin={toggleSidebarPin}
-      />
-
-      {/* Slide-Over Client Inspector */}
+      {/* Client Details Slide-Over */}
       <ClientDrawer
         client={selectedClient}
-        events={events}
+        events={currentEvents}
         dryRun={config.dryRun}
         onClose={() => setSelectedClientId(null)}
-        onRunClient={runSingleClient}
+        onRunClient={handleRunSingleClient}
         onUpdateStatus={handleUpdateClientStatus}
         onUpdateNote={handleUpdateClientNote}
       />
@@ -1286,10 +1226,140 @@ export default function App() {
       {/* CSV Import Modal */}
       <SyncCsvModal
         open={syncModalOpen}
-        googleSheetUrl={config.googleSheetUrl}
+        googleSheetUrl={activeOperation?.sheetUrl || config.googleSheetUrl}
         onClose={() => setSyncModalOpen(false)}
         onImportCsv={handleImportCsv}
       />
+
+      {/* Short Pre-Start Confirmation Modal (Explicit ISP/Client + Base + Action!) */}
+      {confirmModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirmar execução da operação"
+        >
+          <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+              <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                {confirmModal.kind === 'stop-active'
+                  ? 'Confirmar parada da operação'
+                  : 'Confirmar execução da operação'}
+              </h3>
+              <button
+                type="button"
+                disabled={actionBusy}
+                onClick={() => setConfirmModal(null)}
+                aria-label="Fechar"
+                className="p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 text-sm">
+              {confirmModal.kind === 'stop-active' ? (
+                <p className="text-slate-700 dark:text-slate-300 leading-relaxed">
+                  Deseja parar a operação em andamento com segurança? O TR.Up encerrará os roteadores atuais sem corromper os dados.
+                </p>
+              ) : (
+                <>
+                  {/* Explicit Operation Selector inside Confirmation so you NEVER run on the wrong ISP! */}
+                  <div className="p-3.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 space-y-2">
+                    <label
+                      htmlFor="confirm-op-select"
+                      className="block text-[11px] font-bold uppercase tracking-wide text-emerald-800 dark:text-emerald-300"
+                    >
+                      Operação executável — ISP / cliente
+                    </label>
+                    <select
+                      id="confirm-op-select"
+                      value={confirmModal.operationId}
+                      onChange={(e) =>
+                        setConfirmModal({ ...confirmModal, operationId: e.target.value })
+                      }
+                      className="w-full px-3 py-2 text-xs font-bold bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 rounded-xl text-slate-900 dark:text-white"
+                    >
+                      {operations.map((op) => (
+                        <option key={op.id} value={op.id}>
+                          {formatExecutableOperationLabel(op.ispName)} ({op.summary.totalBase} clientes)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {((confirmModal.kind === 'start-daemon' && forceState.running) ||
+                    (confirmModal.kind === 'start-force' && daemon.running)) && (
+                    <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-xs text-amber-900 dark:text-amber-200">
+                      <strong>Rotação segura:</strong> o agente em execução será encerrado com segurança antes de iniciar o novo.
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-2 gap-2.5 text-xs">
+                    <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                      <p className="text-slate-500">Base de clientes</p>
+                      <p className="font-bold text-slate-900 dark:text-white mt-0.5 tabular-nums">
+                        {confirmTargetOp?.summary.totalBase ?? 0} clientes ({confirmTargetOp?.summary.confirmed ?? 0} no ACS)
+                      </p>
+                    </div>
+                    <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                      <p className="text-slate-500">O que será executado</p>
+                      <p className="font-bold text-slate-900 dark:text-white mt-0.5">
+                        {confirmModal.kind === 'start-daemon'
+                          ? `Loop contínuo (${confirmModal.workers} workers)`
+                          : `Rodada ${confirmModal.opts.mode} (${confirmModal.opts.workers} workers)`}
+                      </p>
+                    </div>
+                  </div>
+
+                  {confirmModal.kind === 'start-daemon' && (
+                    <label className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={confirmModal.retryOffline}
+                        onChange={(e) =>
+                          setConfirmModal({ ...confirmModal, retryOffline: e.target.checked })
+                        }
+                        className="mt-0.5 h-4 w-4 accent-emerald-600"
+                      />
+                      <span>
+                        <strong>Reprocessar Offline/Inacessíveis em loop contínuo</strong> até você mandar parar.
+                      </span>
+                    </label>
+                  )}
+                </>
+              )}
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                disabled={actionBusy}
+                onClick={() => setConfirmModal(null)}
+                className="px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 rounded-xl cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={actionBusy}
+                onClick={executeConfirmedAction}
+                className={`px-4 py-2 text-xs font-semibold text-white rounded-xl transition-colors cursor-pointer disabled:opacity-50 ${
+                  confirmModal.kind === 'stop-active'
+                    ? 'bg-red-600 hover:bg-red-700'
+                    : 'bg-emerald-600 hover:bg-emerald-700'
+                }`}
+              >
+                {actionBusy
+                  ? 'Processando...'
+                  : confirmModal.kind === 'stop-active'
+                    ? 'Confirmar parada'
+                    : 'Confirmar e executar'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

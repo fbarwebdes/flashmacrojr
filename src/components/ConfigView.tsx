@@ -142,7 +142,7 @@ export function ConfigView({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'flashmacrojr.env';
+    link.download = 'tr-up.env';
     link.click();
     URL.revokeObjectURL(url);
   };

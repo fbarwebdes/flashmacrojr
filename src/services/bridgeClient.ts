@@ -10,12 +10,16 @@ import type {
   AgentStatus,
   ClientTask,
   DaemonState,
+  ForceMode,
+  ForceStartOptions,
+  ForceState,
 } from '../types/flashmacro';
 
 export interface BridgeStatePayload {
   clients: ClientTask[];
   events: AgentEvent[];
   daemon: DaemonState;
+  force?: ForceState;
   config: AgentConfigState;
   summary: Record<string, number>;
   acsStats?: AcsLiveStats;
@@ -39,7 +43,7 @@ export async function fetchBridgeState(baseUrl: string): Promise<BridgeStatePayl
 
 export async function bridgeStartDaemon(
   baseUrl: string,
-  opts: { retryOffline?: boolean; dryRun?: boolean; workers?: number } = {},
+  opts: { retryOffline?: boolean; dryRun?: boolean; workers?: number; switchFromForce?: boolean } = {},
 ): Promise<{ ok: boolean; output?: string; daemon?: DaemonState }> {
   const resp = await fetch(`${normalizeBase(baseUrl)}/api/daemon/start`, {
     method: 'POST',
@@ -153,14 +157,38 @@ export async function bridgeSyncAcsStats(
   return (await resp.json()) as { ok: boolean; acsStats: AcsLiveStats };
 }
 
+export async function bridgeStartForce(
+  baseUrl: string,
+  opts: Partial<ForceStartOptions> = {},
+): Promise<{ ok: boolean; output?: string; force?: ForceState }> {
+  const resp = await fetch(`${normalizeBase(baseUrl)}/api/force/start`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(opts),
+  });
+  return (await resp.json()) as { ok: boolean; output?: string; force?: ForceState };
+}
+
+export async function bridgeStopForce(
+  baseUrl: string,
+): Promise<{ ok: boolean; output?: string; force?: ForceState }> {
+  const resp = await fetch(`${normalizeBase(baseUrl)}/api/force/stop`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{}',
+  });
+  return (await resp.json()) as { ok: boolean; output?: string; force?: ForceState };
+}
+
 export async function bridgeFetchLogs(
   baseUrl: string,
-  opts: { lines?: number; level?: string; q?: string } = {},
+  opts: { lines?: number; level?: string; q?: string; source?: 'agent' | 'force' } = {},
 ): Promise<AgentLogsPayload> {
   const params = new URLSearchParams();
   if (opts.lines) params.set('lines', String(opts.lines));
   if (opts.level && opts.level !== 'ALL') params.set('level', opts.level);
   if (opts.q && opts.q.trim()) params.set('q', opts.q.trim());
+  if (opts.source) params.set('source', opts.source);
   const resp = await fetch(`${normalizeBase(baseUrl)}/api/logs?${params.toString()}`, {
     method: 'GET',
     headers: { Accept: 'application/json' },
@@ -173,5 +201,13 @@ export async function bridgeFetchLogs(
 
 export function bridgeExportUrl(baseUrl: string): string {
   return `${normalizeBase(baseUrl)}/api/export`;
+}
+
+export function bridgeExportUpAcsUrl(baseUrl: string): string {
+  return `${normalizeBase(baseUrl)}/api/export/up-acs`;
+}
+
+export function bridgeExportForceReportUrl(baseUrl: string): string {
+  return `${normalizeBase(baseUrl)}/api/export/force-report`;
 }
 

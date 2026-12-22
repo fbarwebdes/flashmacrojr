@@ -19,6 +19,7 @@ export function FieldHelp({
   align = 'left',
 }: FieldHelpProps) {
   const [open, setOpen] = useState(false);
+  const [pinned, setPinned] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const popoverId = useId();
 
@@ -30,11 +31,13 @@ export function FieldHelp({
         !containerRef.current.contains(event.target as Node)
       ) {
         setOpen(false);
+        setPinned(false);
       }
     };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setOpen(false);
+        setPinned(false);
       }
     };
     document.addEventListener('mousedown', handlePointerDown);
@@ -46,14 +49,29 @@ export function FieldHelp({
   }, [open]);
 
   return (
-    <div ref={containerRef} className="relative inline-flex items-center">
+    <div
+      ref={containerRef}
+      className="relative inline-flex items-center"
+      onMouseEnter={() => setOpen(true)}
+      onMouseLeave={() => {
+        if (!pinned) setOpen(false);
+      }}
+    >
       <button
         type="button"
-        onClick={() => setOpen((prev) => !prev)}
+        onClick={() => {
+          if (pinned) {
+            setPinned(false);
+            setOpen(false);
+          } else {
+            setPinned(true);
+            setOpen(true);
+          }
+        }}
+        onFocus={() => setOpen(true)}
         aria-expanded={open}
         aria-controls={popoverId}
         aria-label={`Ajuda sobre ${fieldLabel}`}
-        title={`Ajuda: ${fieldLabel}`}
         className={`inline-flex items-center justify-center h-5 w-5 rounded-full transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1B4332] dark:focus-visible:outline-[#52B788] ${
           open
             ? 'text-[#1B4332] dark:text-[#52B788] bg-[#ECE7DC] dark:bg-[#232926]'
@@ -70,7 +88,7 @@ export function FieldHelp({
           aria-label={`Orientação para ${fieldLabel}`}
           className={`absolute ${
             align === 'right' ? 'right-0' : 'right-0 sm:left-0 sm:right-auto'
-          } top-7 z-40 w-72 sm:w-80 bg-[#FCFBF8] dark:bg-[#1B1F1D] border border-[#DDD6C7] dark:border-[#343C38] rounded-lg shadow-xl p-3.5 text-left space-y-2`}
+          } top-6 z-50 w-72 sm:w-80 bg-[#FCFBF8] dark:bg-[#1B1F1D] border border-[#DDD6C7] dark:border-[#343C38] rounded-xl shadow-2xl p-3.5 text-left space-y-2`}
         >
           <div className="flex items-start justify-between gap-2">
             <div>
@@ -85,7 +103,10 @@ export function FieldHelp({
             </div>
             <button
               type="button"
-              onClick={() => setOpen(false)}
+              onClick={() => {
+                setPinned(false);
+                setOpen(false);
+              }}
               aria-label="Fechar orientação"
               className="p-0.5 text-[#6B665D] hover:text-[#141716] dark:text-[#8C948F] dark:hover:text-[#F2EFE9] rounded cursor-pointer"
             >
